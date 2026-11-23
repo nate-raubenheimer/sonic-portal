@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/layer_ack.json",
+  "title": "wire layer_ack",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "layer_ack"
+    },
+    "trial": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "op": {
+      "enum": [
+        "trial",
+        "commit",
+        "rollback",
+        "restore"
+      ]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "string"
+    },
+    "layer_rev": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "trial",
+    "op",
+    "ok",
+    "layer_rev"
+  ],
+  "additionalProperties": false
+}

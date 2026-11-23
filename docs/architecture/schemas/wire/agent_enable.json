@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/agent_enable.json",
+  "title": "wire agent_enable",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "agent_enable"
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "enabled"
+  ],
+  "additionalProperties": false
+}

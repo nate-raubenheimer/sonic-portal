@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/tools/sp_resolve.output.json",
+  "title": "sp_resolve output",
+  "type": "object",
+  "properties": {
+    "status": {
+      "enum": [
+        "committed",
+        "rolled_back",
+        "reverted",
+        "refused"
+      ]
+    },
+    "refusal": {
+      "type": "string"
+    },
+    "phase": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Phase"
+    },
+    "next_action": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/NextAction"
+    },
+    "user_prompt": {
+      "type": "string",
+      "description": "Say this to the human. Present when a human action is needed."
+    },
+    "checkpoint_id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "baseline_snapshot_id": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SnapshotId",
+      "description": "Name this as based_on in the next sp_apply."
+    },
+    "budget": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Budget"
+    }
+  },
+  "required": [
+    "status",
+    "phase",
+    "next_action",
+    "budget"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/welcome.json",
+  "title": "wire welcome",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "welcome"
+    },
+    "proto": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "hub": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SessionId"
+        },
+        "label": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "label",
+        "pid",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "track_id": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+    },
+    "bind_to_hub": {
+      "type": "boolean"
+    },
+    "heartbeat_ms": {
+      "type": "integer",
+      "minimum": 100
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "proto",
+    "hub",
+    "track_id",
+    "bind_to_hub",
+    "heartbeat_ms"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/tools/sp_apply.input.json",
+  "title": "sp_apply input",
+  "type": "object",
+  "properties": {
+    "based_on": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SnapshotId",
+      "description": "The snapshot you reasoned from (baseline_snapshot_id). Refused with stale_snapshot if any targeted track's user or agent layer changed since. This also makes a retried call safe."
+    },
+    "moves": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Move"
+      }
+    },
+    "expect": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Expectation"
+      }
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "dry_run": {
+      "type": "boolean",
+      "default": false,
+      "description": "Clamp and report. Changes nothing and costs no iteration."
+    },
+    "wait_s": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 25,
+      "default": 20,
+      "description": "How long to block through apply, settle and verify. On expiry the reply says settling."
+    }
+  },
+  "required": [
+    "based_on",
+    "moves",
+    "expect",
+    "reason"
+  ],
+  "additionalProperties": false
+}
