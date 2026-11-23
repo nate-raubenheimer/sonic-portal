@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/bye.json",
+  "title": "wire bye",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "bye"
+    },
+    "why": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "why"
+  ],
+  "additionalProperties": false
+}

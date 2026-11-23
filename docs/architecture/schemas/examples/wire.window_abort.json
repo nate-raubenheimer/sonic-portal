@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": 7,
+  "re": 8,
+  "t": "window_abort",
+  "window": 2,
+  "reason": "transport_stopped"
+}

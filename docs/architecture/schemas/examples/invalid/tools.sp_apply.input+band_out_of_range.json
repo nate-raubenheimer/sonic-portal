@@ -1,0 +1,19 @@
+{
+  "based_on": "snap_042",
+  "moves": [
+    {
+      "kind": "eq",
+      "track_id": "trk_7be204",
+      "band": 6,
+      "gain_db": -2
+    }
+  ],
+  "expect": [
+    {
+      "metric": "lufs",
+      "track_id": "trk_7be204",
+      "direction": "down"
+    }
+  ],
+  "reason": "There are only five EQ bands."
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/window_cancel.json",
+  "title": "wire window_cancel",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "window_cancel"
+    },
+    "window": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "window"
+  ],
+  "additionalProperties": false
+}

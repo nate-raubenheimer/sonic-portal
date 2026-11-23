@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/discovery/hub_record.json",
+  "title": "Discovery record, one file per master: <dir>/<instance>.json",
+  "type": "object",
+  "properties": {
+    "session": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SessionId"
+    },
+    "label": {
+      "type": "string"
+    },
+    "instance": {
+      "type": "string",
+      "pattern": "^[0-9]+-[a-z0-9]+$"
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "standby": {
+      "type": "boolean",
+      "description": "true: another live master holds this session id. No port, no MCP."
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 47900,
+      "maximum": 47909
+    },
+    "mcp_url": {
+      "type": "string",
+      "pattern": "^http://127\\.0\\.0\\.1:479[0-9]{2}/mcp$"
+    },
+    "forked_from": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SessionId",
+      "description": "Set after Make this a separate project."
+    },
+    "started_unix_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "session",
+    "label",
+    "instance",
+    "pid",
+    "standby",
+    "started_unix_ms",
+    "version"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "standby": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "port"
+          ]
+        },
+        {
+          "required": [
+            "mcp_url"
+          ]
+        }
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "port",
+      "mcp_url"
+    ]
+  },
+  "description": "Never contains the token. The token lives in its own 0600 file."
+}

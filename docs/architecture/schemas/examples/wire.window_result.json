@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "id": 6,
+  "re": 8,
+  "t": "window_result",
+  "window": 2,
+  "metrics": {
+    "lufs": -16.2,
+    "true_peak_db": -4.1,
+    "crest_factor_db": 9.4,
+    "phase_correlation": 0.91,
+    "stereo_width_db": -8.2,
+    "balance_db": 0.1,
+    "bands_db": {
+      "sub_20_60": -60,
+      "bass_60_250": -28,
+      "low_mid_250_500": -19.5,
+      "mid_500_2k": -14,
+      "upper_mid_2k_4k": -11.2,
+      "presence_4k_8k": -15.4,
+      "air_8k_20k": -21
+    },
+    "tonal_db": {
+      "sub_20_60": -48.8,
+      "bass_60_250": -16.8,
+      "low_mid_250_500": -8.3,
+      "mid_500_2k": -2.8,
+      "upper_mid_2k_4k": 0,
+      "presence_4k_8k": -4.2,
+      "air_8k_20k": -9.8
+    }
+  },
+  "frames": 2,
+  "cells_f32le_b64": "bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6bxKDOm8SgzpvEoM6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6+u1rOvrtazr67Ws6",
+  "silent": false
+}

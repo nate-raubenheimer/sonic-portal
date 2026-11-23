@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/tools/sp_measure.output.json",
+  "title": "sp_measure output",
+  "type": "object",
+  "properties": {
+    "phase": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Phase"
+    },
+    "next_action": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/NextAction"
+    },
+    "user_prompt": {
+      "type": "string",
+      "description": "Say this to the human. Present when a human action is needed."
+    },
+    "progress": {
+      "type": "object",
+      "properties": {
+        "fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "tracks_reported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tracks_expected": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "fraction",
+        "tracks_reported",
+        "tracks_expected"
+      ],
+      "additionalProperties": false
+    },
+    "snapshot": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Snapshot"
+    },
+    "trial": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrialStatus"
+    },
+    "verification": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/VerifyReport"
+    }
+  },
+  "required": [
+    "phase",
+    "next_action"
+  ],
+  "additionalProperties": false
+}

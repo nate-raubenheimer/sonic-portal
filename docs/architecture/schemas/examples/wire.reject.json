@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": 2,
+  "re": 1,
+  "t": "reject",
+  "code": "session_mismatch",
+  "message": "Track is bound to another project. Pick this project in the track window to rebind."
+}

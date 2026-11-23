@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/window_result.json",
+  "title": "wire window_result",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "window_result"
+    },
+    "window": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "metrics": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Metrics"
+    },
+    "frames": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cells_f32le_b64": {
+      "type": "string",
+      "contentEncoding": "base64",
+      "description": "frames x 30 float32 mean-square power, little endian"
+    },
+    "silent": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "window",
+    "metrics",
+    "frames",
+    "cells_f32le_b64",
+    "silent"
+  ],
+  "additionalProperties": false
+}

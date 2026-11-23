@@ -1,0 +1,111 @@
+// Track <-> hub wire protocol. Newline-delimited JSON over one TCP connection that the track opens.
+// Direction is part of the type: a hub cannot send a Hello and a track cannot send a LayerSet.
+// JSON field names and shapes are in schemas/wire/*.json. These structs mirror them.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+#include "sp/domain.h"
+#include "sp/ids.h"
+#include "sp/loop.h"
+#include "sp/telemetry.h"
+
+namespace sp::wire {
+
+inline constexpr int kProtocolMajor = 1;       // breaking change bumps this. New optional fields do not.
+inline constexpr std::size_t kMaxLineBytes = 4u << 20;   // 4 MiB, sized for a 64 s cell matrix as base64
+inline constexpr int kHubPortFirst = 47900, kHubPortCount = 10;   // 127.0.0.1 only
+
+enum class HostFamily : std::uint8_t { Vst3, Au, Clap };
+
+struct ProtoRange { int min = 1, max = 1; };
+
+// What a track remembers about its binding. Lets the hub recognise a plugin after reload or reconnect.
+struct Resume {
+    std::optional<SessionId> bound_session;      // saved in the track's state
+    std::uint32_t layer_rev = 0;                 // revision of the committed layer the track holds
+    std::optional<TrialId> trial;                // trial layer the track still holds, if any
+};
+
+// ---- track -> hub ----------------------------------------------------------------------------
+struct Hello {
+    ProtoRange proto;
+    std::string token;                           // the per-install token from the token file. Wrong token: Reject BadToken.
+    TrackUid uid;
+    std::uint32_t pid = 0;                       // for same-host-process tie breaks
+    std::uint32_t parent_pid = 0;
+    HostFamily format = HostFamily::Vst3;
+    std::string plugin_version;
+    Resume resume;
+};
+struct TrackState {                               // sent after welcome, and on every change
+    TrackInfo info;
+    UserParams user;
+    AgentState agent;                             // committed layer + optional trial (the trial is volatile)
+    std::uint32_t layer_rev = 0;                  // bumped by every layer change: layer_set, Bake, Clear
+    std::uint32_t user_rev = 0;                   // bumped by a user edit, not by automation playback. Random start per instance.
+    double sample_rate = 48000.0;
+    std::int32_t latency_samples = 0;
+    bool suspended = false;                       // host stopped calling processBlock
+};
+struct LayerAck {
+    TrialId trial{};
+    LayerOp op{};
+    bool ok = true;
+    std::optional<std::string> error;             // e.g. "layer_outside_limits"
+    std::uint32_t layer_rev = 0;
+};
+struct WindowResult {
+    WindowId window{};
+    TrackUid track{};
+    Metrics metrics{};
+    std::size_t frames = 0;
+    std::string cells_f32le_b64;                 // frames * kCells float32, little endian, base64
+    bool silent = false;
+};
+enum class AbortReason : std::uint8_t { TransportStopped, TransportJumped, HostSuspended, Overrun, SampleRateChanged, Missed };
+struct WindowAbort { WindowId window{}; AbortReason reason{}; };
+
+// ---- hub -> track ----------------------------------------------------------------------------
+struct HubInfo {
+    SessionId session;
+    std::string label;
+    std::uint32_t pid = 0;
+    std::string version;
+};
+struct Welcome {
+    int proto = 1;
+    HubInfo hub;
+    TrackId track_id;                             // hub's short id for this track
+    bool bind_to_hub = true;                      // false: more than one hub fits. Track UI must ask the human.
+    std::int64_t heartbeat_ms = 1000;
+};
+enum class RejectCode : std::uint8_t { ProtoUnsupported, BadToken, SessionMismatch, DuplicateTrack, HubShuttingDown, Malformed };
+struct Reject { RejectCode code{}; std::string message; };
+struct LayerSet {                                 // the only message that changes what the agent layer does
+    TrialId trial{};
+    LayerOp op{};                                 // see LayerOp in domain.h
+    AgentLayer layer{};                           // ignored for Commit and Rollback. Re-checked with check_layer().
+    std::int64_t ramp_ms = 50;
+    std::uint32_t layer_rev = 0;                  // rev the track must report after applying
+};
+struct WindowArm { WindowSpec spec; };            // the net thread copies it into rt::EpochRequest
+struct WindowCancel { WindowId window{}; };
+struct AgentEnable { bool enabled = true; };      // A/B bypass of the agent layer from the master UI
+struct Bye { std::string why; };
+
+// ---- both ways -------------------------------------------------------------------------------
+struct Heartbeat { bool is_pong = false; std::uint64_t n = 0; };
+
+using ToHub   = std::variant<Hello, TrackState, LayerAck, WindowResult, WindowAbort, Heartbeat>;
+using ToTrack = std::variant<Welcome, Reject, LayerSet, WindowArm, WindowCancel, AgentEnable, Bye, Heartbeat>;
+
+// One line on the wire: {"v":1,"id":n,"re":m?,"t":"...", ...}. `id` is the sender's counter, `re` answers a request id.
+// A line with an unknown `t` is ignored and logged. Only a Hello with an unsupported version gets a Reject.
+template <class Msg>
+struct Envelope { int v = kProtocolMajor; Seq id{}; std::optional<Seq> re; Msg body; };
+
+} // namespace sp::wire

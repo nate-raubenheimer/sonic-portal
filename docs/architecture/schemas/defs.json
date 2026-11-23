@@ -1,0 +1,1048 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/defs.json",
+  "title": "Shared definitions",
+  "$defs": {
+    "TrackId": {
+      "type": "string",
+      "pattern": "^trk_[0-9a-f]{6}$",
+      "description": "Stable across project reloads. Derived from the track plugin's saved uid."
+    },
+    "SessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "TrackUid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "SnapshotId": {
+      "type": "string",
+      "pattern": "^snap_[0-9]{3,}$"
+    },
+    "TrialId": {
+      "type": "string",
+      "pattern": "^trial_[0-9]+$"
+    },
+    "Band": {
+      "enum": [
+        "sub_20_60",
+        "bass_60_250",
+        "low_mid_250_500",
+        "mid_500_2k",
+        "upper_mid_2k_4k",
+        "presence_4k_8k",
+        "air_8k_20k"
+      ]
+    },
+    "Phase": {
+      "enum": [
+        "idle",
+        "waiting_for_playback",
+        "measuring",
+        "ready",
+        "applying",
+        "settling",
+        "awaiting_decision",
+        "committing",
+        "rolling_back",
+        "paused",
+        "faulted"
+      ]
+    },
+    "Role": {
+      "enum": [
+        "track",
+        "group",
+        "master",
+        "unknown"
+      ]
+    },
+    "BandValues": {
+      "type": "object",
+      "properties": {
+        "sub_20_60": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 60
+        },
+        "bass_60_250": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 60
+        },
+        "low_mid_250_500": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 60
+        },
+        "mid_500_2k": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 60
+        },
+        "upper_mid_2k_4k": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 60
+        },
+        "presence_4k_8k": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 60
+        },
+        "air_8k_20k": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 60
+        }
+      },
+      "required": [
+        "sub_20_60",
+        "bass_60_250",
+        "low_mid_250_500",
+        "mid_500_2k",
+        "upper_mid_2k_4k",
+        "presence_4k_8k",
+        "air_8k_20k"
+      ],
+      "additionalProperties": false
+    },
+    "Metrics": {
+      "type": "object",
+      "properties": {
+        "lufs": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 20
+        },
+        "true_peak_db": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 20
+        },
+        "crest_factor_db": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "phase_correlation": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -1,
+          "maximum": 1,
+          "description": "null when one channel is silent"
+        },
+        "stereo_width_db": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 60
+        },
+        "balance_db": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 60
+        },
+        "bands_db": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/BandValues"
+        },
+        "tonal_db": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/BandValues"
+        }
+      },
+      "required": [
+        "lufs",
+        "true_peak_db",
+        "crest_factor_db",
+        "phase_correlation",
+        "stereo_width_db",
+        "balance_db",
+        "bands_db",
+        "tonal_db"
+      ],
+      "additionalProperties": false
+    },
+    "EqParam": {
+      "type": "object",
+      "properties": {
+        "band": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "kind": {
+          "enum": [
+            "low_shelf",
+            "bell",
+            "high_shelf"
+          ]
+        },
+        "freq_hz": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 20000
+        },
+        "gain_db": {
+          "type": "number",
+          "minimum": -15,
+          "maximum": 15
+        },
+        "q": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 10
+        }
+      },
+      "required": [
+        "band",
+        "kind",
+        "freq_hz",
+        "gain_db",
+        "q"
+      ],
+      "additionalProperties": false
+    },
+    "Params": {
+      "type": "object",
+      "properties": {
+        "level_db": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 12
+        },
+        "pan": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "width_db": {
+          "type": "number",
+          "minimum": -24,
+          "maximum": 6,
+          "description": "M/S side gain"
+        },
+        "eq": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/EqParam"
+          }
+        }
+      },
+      "required": [
+        "level_db",
+        "pan",
+        "width_db",
+        "eq"
+      ],
+      "additionalProperties": false
+    },
+    "EqOffset": {
+      "type": "object",
+      "properties": {
+        "band": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "gain_db": {
+          "type": "number"
+        },
+        "freq_oct": {
+          "type": "number"
+        },
+        "q_log2": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "band",
+        "gain_db",
+        "freq_oct",
+        "q_log2"
+      ],
+      "additionalProperties": false
+    },
+    "AgentOffsets": {
+      "type": "object",
+      "properties": {
+        "level_db": {
+          "type": "number"
+        },
+        "pan": {
+          "type": "number"
+        },
+        "width_db": {
+          "type": "number"
+        },
+        "eq": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/EqOffset"
+          }
+        },
+        "makeup_db": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "level_db",
+        "pan",
+        "width_db",
+        "eq",
+        "makeup_db"
+      ],
+      "additionalProperties": false,
+      "description": "Cumulative agent offsets from what the human set. Always inside the cumulative limits."
+    },
+    "Move": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "level"
+            },
+            "track_id": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+            },
+            "delta_db": {
+              "type": "number",
+              "minimum": -12,
+              "maximum": 12
+            }
+          },
+          "required": [
+            "kind",
+            "track_id",
+            "delta_db"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "pan"
+            },
+            "track_id": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+            },
+            "delta": {
+              "type": "number",
+              "minimum": -2,
+              "maximum": 2
+            }
+          },
+          "required": [
+            "kind",
+            "track_id",
+            "delta"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "width"
+            },
+            "track_id": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+            },
+            "delta_db": {
+              "type": "number",
+              "minimum": -12,
+              "maximum": 12
+            }
+          },
+          "required": [
+            "kind",
+            "track_id",
+            "delta_db"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "eq"
+            },
+            "track_id": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+            },
+            "band": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
+            "gain_db": {
+              "type": "number",
+              "minimum": -12,
+              "maximum": 12
+            },
+            "freq_oct": {
+              "type": "number",
+              "minimum": -2,
+              "maximum": 2
+            },
+            "q_log2": {
+              "type": "number",
+              "minimum": -2,
+              "maximum": 2
+            }
+          },
+          "required": [
+            "kind",
+            "track_id",
+            "band"
+          ],
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "gain_db"
+              ]
+            },
+            {
+              "required": [
+                "freq_oct"
+              ]
+            },
+            {
+              "required": [
+                "q_log2"
+              ]
+            }
+          ]
+        }
+      ],
+      "description": "Deltas, never absolutes. Plugin code clamps each step and the cumulative total, and reports what it did."
+    },
+    "Expectation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "metric": {
+              "enum": [
+                "tonal_db",
+                "bands_db"
+              ]
+            },
+            "track_id": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+            },
+            "band": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Band"
+            },
+            "direction": {
+              "enum": [
+                "up",
+                "down"
+              ]
+            },
+            "target": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "metric",
+            "track_id",
+            "band",
+            "direction"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "metric": {
+              "enum": [
+                "lufs",
+                "stereo_width_db",
+                "balance_db",
+                "crest_factor_db",
+                "phase_correlation"
+              ]
+            },
+            "track_id": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+            },
+            "direction": {
+              "enum": [
+                "up",
+                "down"
+              ]
+            },
+            "target": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "metric",
+            "track_id",
+            "direction"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "metric": {
+              "const": "overlap_db"
+            },
+            "tracks": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+              }
+            },
+            "band": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Band"
+            },
+            "direction": {
+              "const": "down"
+            }
+          },
+          "required": [
+            "metric",
+            "tracks",
+            "band",
+            "direction"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "What should get better. overlap_db is <= 0, so down means less masking. A target inside the 1.5 dB deadband is refused."
+    },
+    "MaskingAlert": {
+      "type": "object",
+      "properties": {
+        "band": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Band"
+        },
+        "tracks": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+          }
+        },
+        "overlap_db": {
+          "type": "number",
+          "maximum": 0
+        },
+        "level_diff_db": {
+          "type": "number",
+          "minimum": 0
+        },
+        "severity": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      },
+      "required": [
+        "band",
+        "tracks",
+        "overlap_db",
+        "level_diff_db",
+        "severity"
+      ],
+      "additionalProperties": false
+    },
+    "Snapshot": {
+      "type": "object",
+      "properties": {
+        "snapshot_id": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SnapshotId"
+        },
+        "window": {
+          "type": "object",
+          "properties": {
+            "loops": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "seconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "samples": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "sample_rate": {
+              "type": "number"
+            },
+            "start_sample": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "settled": {
+              "const": true
+            }
+          },
+          "required": [
+            "loops",
+            "seconds",
+            "samples",
+            "sample_rate",
+            "start_sample",
+            "settled"
+          ],
+          "additionalProperties": false
+        },
+        "measurement_point": {
+          "const": "insert_pre_daw_fader"
+        },
+        "master": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Metrics"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "track_id": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "track",
+                  "group"
+                ]
+              },
+              "group": {
+                "type": "string"
+              },
+              "metrics": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Metrics"
+              }
+            },
+            "required": [
+              "track_id",
+              "name",
+              "role",
+              "group",
+              "metrics"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "masking_alerts": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/MaskingAlert"
+          }
+        },
+        "mix_check": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "ok",
+                "suspect",
+                "unknown"
+              ]
+            },
+            "worst_abs_db": {
+              "type": "number",
+              "minimum": 0
+            },
+            "diff_db": {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/BandValues"
+            }
+          },
+          "required": [
+            "status",
+            "worst_abs_db",
+            "diff_db"
+          ],
+          "additionalProperties": false,
+          "description": "Master bus minus the power sum of leaf tracks. Suspect means a DAW fader, send or bus FX is changing levels the tracks cannot see."
+        }
+      },
+      "required": [
+        "snapshot_id",
+        "window",
+        "measurement_point",
+        "master",
+        "tracks",
+        "masking_alerts",
+        "mix_check"
+      ],
+      "additionalProperties": false,
+      "description": "Exists only for a complete window. Partial progress is reported as progress, never as a snapshot."
+    },
+    "VerifyReport": {
+      "type": "object",
+      "properties": {
+        "trial_id": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrialId"
+        },
+        "baseline_snapshot_id": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SnapshotId"
+        },
+        "after_snapshot_id": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SnapshotId"
+        },
+        "verdict": {
+          "enum": [
+            "improved",
+            "neutral",
+            "regressed",
+            "invalid"
+          ]
+        },
+        "expectations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "before": {
+                "type": "number"
+              },
+              "after": {
+                "type": "number"
+              },
+              "met": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "index",
+              "before",
+              "after",
+              "met"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "collateral": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "blocks": {
+                "type": "boolean",
+                "description": "true: this item alone made the verdict regressed, or invalid for a measurement fault."
+              },
+              "message": {
+                "type": "string"
+              },
+              "track_id": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+              }
+            },
+            "required": [
+              "code",
+              "blocks",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "track_id": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+              },
+              "metric": {
+                "type": "string"
+              },
+              "band": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Band"
+              },
+              "before": {
+                "type": "number"
+              },
+              "after": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "track_id",
+              "metric",
+              "before",
+              "after"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "trial_id",
+        "baseline_snapshot_id",
+        "after_snapshot_id",
+        "verdict",
+        "expectations",
+        "collateral",
+        "changes"
+      ],
+      "additionalProperties": false,
+      "description": "improved commits automatically, regressed and invalid roll back automatically, neutral waits for sp_resolve."
+    },
+    "Warning": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "Budget": {
+      "type": "object",
+      "properties": {
+        "iterations_used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "iteration_cap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        }
+      },
+      "required": [
+        "iterations_used",
+        "iteration_cap"
+      ],
+      "additionalProperties": false
+    },
+    "Limit": {
+      "type": "object",
+      "properties": {
+        "min_move": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number"
+        },
+        "cumulative": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "min_move",
+        "step",
+        "cumulative"
+      ],
+      "additionalProperties": false
+    },
+    "NextAction": {
+      "enum": [
+        "call_measure",
+        "propose_move",
+        "resolve_trial",
+        "wait",
+        "ask_user_to_play_loop",
+        "ask_user_to_set_loop",
+        "ask_user_to_approve",
+        "select_project",
+        "stop"
+      ],
+      "description": "What the agent should do next. Computed by the plugin from the loop state on every reply."
+    },
+    "Rejection": {
+      "enum": [
+        "non_finite",
+        "unknown_track",
+        "track_disconnected",
+        "track_is_master",
+        "agent_disabled_on_track",
+        "below_min_move",
+        "at_limit",
+        "within_deadband",
+        "too_many_moves",
+        "too_many_tracks",
+        "duplicate_control",
+        "iteration_cap_reached",
+        "wrong_loop_state",
+        "trial_pending",
+        "no_baseline",
+        "stale_snapshot",
+        "session_mismatch"
+      ]
+    },
+    "DeltaRange": {
+      "type": "object",
+      "properties": {
+        "lo": {
+          "type": "number",
+          "maximum": 0
+        },
+        "hi": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "lo",
+        "hi"
+      ],
+      "additionalProperties": false,
+      "description": "The delta the next move on this control may take after step, cumulative and absolute clamps. Always contains 0."
+    },
+    "Reach": {
+      "type": "object",
+      "properties": {
+        "level_db": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"
+        },
+        "pan": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"
+        },
+        "width_db": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"
+        },
+        "eq": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "properties": {
+              "band": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "gain_db": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"
+              },
+              "freq_oct": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"
+              },
+              "q_log2": {
+                "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"
+              }
+            },
+            "required": [
+              "band",
+              "gain_db",
+              "freq_oct",
+              "q_log2"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "level_db",
+        "pan",
+        "width_db",
+        "eq"
+      ],
+      "additionalProperties": false,
+      "description": "Same pure function (GuardrailEngine::reach) the hub uses to clamp and the track uses to re-check."
+    },
+    "TrialStatus": {
+      "type": "object",
+      "properties": {
+        "trial_id": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrialId"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "applying",
+            "settling",
+            "waiting_for_playback",
+            "awaiting_decision",
+            "committing",
+            "rolling_back",
+            "committed",
+            "rolled_back"
+          ]
+        },
+        "verdict": {
+          "enum": [
+            "improved",
+            "neutral",
+            "regressed",
+            "invalid"
+          ]
+        },
+        "cause": {
+          "enum": [
+            "agent_requested",
+            "verdict",
+            "track_lost",
+            "transport_jump",
+            "lease_expired",
+            "user_hold",
+            "ack_refused",
+            "ack_timeout"
+          ]
+        }
+      },
+      "required": [
+        "trial_id",
+        "reason",
+        "state"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "rolling_back",
+              "rolled_back"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "cause"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "cause"
+          ]
+        }
+      },
+      "description": "The open trial, or the last finished one."
+    }
+  }
+}

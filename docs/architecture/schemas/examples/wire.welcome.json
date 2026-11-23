@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": 1,
+  "re": 1,
+  "t": "welcome",
+  "proto": 1,
+  "hub": {
+    "session": "5c0e7d2e-3b8a-4f0b-9d41-2a6f1e8c7b10",
+    "label": "Chorus pass",
+    "pid": 4925,
+    "version": "0.1.0"
+  },
+  "track_id": "trk_a3f9c1",
+  "bind_to_hub": true,
+  "heartbeat_ms": 1000
+}

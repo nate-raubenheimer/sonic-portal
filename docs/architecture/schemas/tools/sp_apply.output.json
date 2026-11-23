@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/tools/sp_apply.output.json",
+  "title": "sp_apply output",
+  "type": "object",
+  "properties": {
+    "status": {
+      "enum": [
+        "rejected",
+        "dry_run",
+        "committed",
+        "rolled_back",
+        "awaiting_decision",
+        "settling",
+        "waiting_for_playback"
+      ],
+      "description": "committed, rolled_back and awaiting_decision end the call. settling and waiting_for_playback mean wait_s ran out first. The loop carries on."
+    },
+    "rejection": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Rejection",
+      "description": "Whole-call refusal. Present iff status is rejected."
+    },
+    "moves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "enum": [
+              "accepted",
+              "clamped",
+              "rejected"
+            ]
+          },
+          "requested": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Move"
+          },
+          "applied": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Move"
+          },
+          "clamp": {
+            "enum": [
+              "step",
+              "cumulative",
+              "absolute_range"
+            ]
+          },
+          "rejection": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Rejection"
+          }
+        },
+        "required": [
+          "index",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "trial_id": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrialId"
+    },
+    "checkpoint_id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "verification": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/VerifyReport"
+    },
+    "snapshot": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Snapshot",
+      "description": "The verify snapshot. The new baseline when committed."
+    },
+    "baseline_snapshot_id": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SnapshotId",
+      "description": "Name this as based_on in the next sp_apply."
+    },
+    "phase": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Phase"
+    },
+    "next_action": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/NextAction"
+    },
+    "user_prompt": {
+      "type": "string",
+      "description": "Say this to the human. Present when a human action is needed."
+    },
+    "budget": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Budget"
+    }
+  },
+  "required": [
+    "status",
+    "moves",
+    "phase",
+    "next_action",
+    "budget"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "rejected"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "rejection"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "rejection"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "committed",
+              "awaiting_decision"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "trial_id",
+          "verification",
+          "snapshot",
+          "baseline_snapshot_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "rolled_back",
+              "settling",
+              "waiting_for_playback"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "trial_id",
+          "baseline_snapshot_id"
+        ]
+      }
+    }
+  ]
+}

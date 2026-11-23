@@ -1,0 +1,47 @@
+{
+  "status": "settling",
+  "moves": [
+    {
+      "index": 0,
+      "outcome": "clamped",
+      "requested": {
+        "kind": "eq",
+        "track_id": "trk_7be204",
+        "band": 3,
+        "gain_db": -4.0,
+        "freq_oct": -0.1
+      },
+      "applied": {
+        "kind": "eq",
+        "track_id": "trk_7be204",
+        "band": 3,
+        "gain_db": -3.0,
+        "freq_oct": -0.1
+      },
+      "clamp": "step"
+    },
+    {
+      "index": 1,
+      "outcome": "accepted",
+      "requested": {
+        "kind": "level",
+        "track_id": "trk_a3f9c1",
+        "delta_db": 1.0
+      },
+      "applied": {
+        "kind": "level",
+        "track_id": "trk_a3f9c1",
+        "delta_db": 1.0
+      }
+    }
+  ],
+  "trial_id": "trial_1",
+  "checkpoint_id": 1,
+  "baseline_snapshot_id": "snap_042",
+  "phase": "settling",
+  "next_action": "wait",
+  "budget": {
+    "iterations_used": 1,
+    "iteration_cap": 4
+  }
+}

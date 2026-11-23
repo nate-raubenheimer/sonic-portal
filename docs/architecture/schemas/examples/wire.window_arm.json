@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": 8,
+  "t": "window_arm",
+  "window": 2,
+  "start_sample": 816128,
+  "length_samples": 384000,
+  "loops": 1,
+  "sample_rate": 48000,
+  "fft_n": 16384,
+  "cell_n": 4096,
+  "cell_hop": 1024
+}

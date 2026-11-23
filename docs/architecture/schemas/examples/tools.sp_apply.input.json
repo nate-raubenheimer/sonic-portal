@@ -1,0 +1,36 @@
+{
+  "based_on": "snap_042",
+  "moves": [
+    {
+      "kind": "eq",
+      "track_id": "trk_7be204",
+      "band": 3,
+      "gain_db": -4.0,
+      "freq_oct": -0.1
+    },
+    {
+      "kind": "level",
+      "track_id": "trk_a3f9c1",
+      "delta_db": 1.0
+    }
+  ],
+  "expect": [
+    {
+      "metric": "overlap_db",
+      "tracks": [
+        "trk_a3f9c1",
+        "trk_7be204"
+      ],
+      "band": "upper_mid_2k_4k",
+      "direction": "down"
+    },
+    {
+      "metric": "lufs",
+      "track_id": "trk_a3f9c1",
+      "direction": "up"
+    }
+  ],
+  "reason": "Vocal and guitar collide at 3 kHz. Cut guitar there, lift vocal 1 dB.",
+  "dry_run": false,
+  "wait_s": 20
+}

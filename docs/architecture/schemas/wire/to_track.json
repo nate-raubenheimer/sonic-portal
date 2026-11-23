@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/to_track.json",
+  "title": "hub to track message",
+  "oneOf": [
+    {
+      "$ref": "https://sonic-portal.dev/schemas/wire/welcome.json"
+    },
+    {
+      "$ref": "https://sonic-portal.dev/schemas/wire/reject.json"
+    },
+    {
+      "$ref": "https://sonic-portal.dev/schemas/wire/layer_set.json"
+    },
+    {
+      "$ref": "https://sonic-portal.dev/schemas/wire/window_arm.json"
+    },
+    {
+      "$ref": "https://sonic-portal.dev/schemas/wire/window_cancel.json"
+    },
+    {
+      "$ref": "https://sonic-portal.dev/schemas/wire/agent_enable.json"
+    },
+    {
+      "$ref": "https://sonic-portal.dev/schemas/wire/bye.json"
+    },
+    {
+      "$ref": "https://sonic-portal.dev/schemas/wire/heartbeat.json"
+    }
+  ]
+}
