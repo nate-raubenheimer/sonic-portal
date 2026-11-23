@@ -1,0 +1,513 @@
+[
+  {
+    "id": "P01",
+    "title": "P01: Repo layout, build and CI",
+    "body": "The repo builds `sp-core` and runs its tests on three operating systems, with the design headers and schemas as the build's own files.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p01-repo-layout-build-and-ci\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `schemas.validate` reports `checked 60, failed 0`, the same count as architecture section 13. Each `headers.<name>` test compiles with `-Wall -Wextra -Werror`. `boundaries.no_juce` passes.\n- [ ] **Live:** open a throwaway PR that adds `#include <juce_core/juce_core.h>` to `core/include/sp/ids.h`. CI must fail `boundaries.no_juce` on all three jobs. Close the PR and link its run.\n- [ ] **Perf:** not applicable. No runtime code. Record CI wall time per job in the PR body as the reference for later CI changes.",
+    "labels": [
+      "area/host"
+    ],
+    "depends_on": []
+  },
+  {
+    "id": "O1",
+    "title": "O1: Operator: manual host tests with the probe plugins",
+    "body": "The spikes' open host questions get answers from real Logic, Live and Bitwig sessions, before any PR depends on them. Logic and Live are not installed on the dev Mac (checked in `/Applications`), so this needs a machine that has them. Bitwig 6.1.8 and REAPER 7.86 are installed.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#o1-operator-manual-host-tests-with-the-probe-plugins\nReview gate: operator run.\n\n## Verification\n\n- [ ] **Unit:** not applicable. No code.\n- [ ] **Live:** this checkpoint is the live run. Pass means every checklist row has an `analyze.py` table in the results file, or a written reason it could not run.\n- [ ] **Perf:** not applicable. The probes measure reachability, not cost.",
+    "labels": [
+      "spike",
+      "area/host",
+      "area/ipc"
+    ],
+    "depends_on": []
+  },
+  {
+    "id": "P02",
+    "title": "P02: Plugin build with JUCE 8 and CLAP",
+    "body": "SP Track and SP Master build as VST3, AU and CLAP from one code base, pass audio through unchanged, and load in real hosts.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p02-plugin-build-with-juce-8-and-clap\nReview gate: yes. Plugin names, manufacturer and plugin codes, bundle IDs, VST3 UIDs and CLAP IDs are permanent, because saved projects reference them.\n\n## Verification\n\n- [ ] **Unit:** pluginval strictness 5 on both VST3 bundles, and `auval -v aufx <code> <manufacturer>` on both AUs ending in `AU VALIDATION SUCCEEDED`, in CI.\n- [ ] **Live:** by hand, adapting `prototypes/probe-plugin/gen.py`: REAPER loads SP Track on 4 tracks and SP Master on the master, once per format. Pass means every instance logs construct and `prepareToPlay(48000, 512)`, and an offline render of a pink-noise item nulls against the source with peak difference at or below -120 dBFS. P03 turns exactly this run into the first scripted scenario.\n- [ ] **Perf:** trunk has no plugin. Record the REAPER render time of the null-test project in the PR as the pass-through reference. P04 adds the real audio-thread probe.",
+    "labels": [
+      "area/host"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P03",
+    "title": "P03: Verification kit and agent skill",
+    "body": "Agents and owners get one scripted way to drive REAPER and the out-of-process AU host and to capture evidence.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p03-verification-kit-and-agent-skill\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `verify/checks.py` predicate helpers have pytest cases run by ctest (`verify.checks`). They cover a log with a missing construct, a render that does not null, and a REAPER that never quits.\n- [ ] **Live:** rerun P02's hand check as `render_null` for VST3, AU and CLAP. Pass means the same predicate as P02 (construct logged, null at or below -120 dBFS) and `reaper quit cleanly` in all three. Then break it on purpose: a scenario with gain 0.5 in the media item must fail the null check.\n- [ ] **Perf:** not applicable. Test tooling. Record the wall time of `render_null` so later PRs can see the kit's own cost.",
+    "labels": [
+      "area/host"
+    ],
+    "depends_on": [
+      "P02"
+    ]
+  },
+  {
+    "id": "P04",
+    "title": "P04: Audio-thread perf kit",
+    "body": "Every later audio-thread change is measured against trunk on the same machine, and any allocation or lock on the audio thread fails CI.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p04-audio-thread-perf-kit\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** a test-only processor that allocates in `processBlock` makes `rt_bench` report allocations above 0 and makes the RTSan job abort with `unsafe-library-call`. Both are ctest tests (`bench.catches_alloc`, `bench.rtsan_catches_alloc`).\n- [ ] **Live:** `rt_bench` drives the real plugin binaries' processors, with no host. The host-side measure comes from the REAPER render time recorded in P02. Pass means 0 allocations and a clean RTSan run for both plugins.\n- [ ] **Perf:** this PR sets the trunk baseline. Record pass-through mean and p99.9 for both plugins, and the spread across 5 runs as the noise floor. Expected: mean well under 1 us. If it is above 1 us, profile and name what the bench measures besides the plugin before merge.",
+    "labels": [
+      "area/host",
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P02"
+    ]
+  },
+  {
+    "id": "P05",
+    "title": "P05: Real-time primitives",
+    "body": "`TripleBuffer`, `EpochRequest`, `SampleRing` and `TransportCell` from `rt.h` work under contention with no allocation, no lock and no torn read.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p05-real-time-primitives\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** stress tests with one writer and one reader thread for 10^7 operations each. The `TripleBuffer` reader never sees a value older than one it already saw. The `EpochRequest` reader never accepts a torn read, checked by writing self-consistent field sets. `SampleRing` sets `overrun` when full and never blocks. A full TSan run reports no race.\n- [ ] **Live:** not reachable from a host here. P28 drives `TripleBuffer` and P32 drives `EpochRequest` and `SampleRing` in REAPER, and name this PR.\n- [ ] **Perf:** `core/bench/rt` reports ns per `acquire`, per `publish` and per pushed sample. No trunk baseline exists. Fails if `acquire` is above 50 ns or a 64-sample stereo push is above 300 ns, because P28 and P32 spend these inside the 4 us block ceiling.",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P06",
+    "title": "P06: Strip DSP",
+    "body": "`StripProcessor` applies gain, constant-power pan, M/S side gain and 5 biquads (low shelf, 3 bells, high shelf) with click-free ramps.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p06-strip-dsp\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** magnitude response of each band type at 30 log-spaced frequencies matches the RBJ cookbook formula within 0.01 dB. A +3 dB side gain moves `stereo_width_db`, computed by the test with the spike #5 formula, by 3.00 +/- 0.01 dB. Pan at 30 degrees reads balance -4.77 dB. A level ramp reaches its target in exactly `ramp_samples`. No sample-to-sample jump during an EQ ramp exceeds the jump of the same ramp done per sample by more than 1e-4. Denormal input produces no denormal state.\n- [ ] **Live:** not reachable from a host here. P28 renders it in REAPER and names this PR.\n- [ ] **Perf:** `core/bench/strip`, no trunk baseline. Fails if mean exceeds 2.5 us per 64-sample stereo block with every ramp active, because P28's whole plugin must stay under 4 us.",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P07",
+    "title": "P07: Snapshot assembly",
+    "body": "`SnapshotBuilder`, the only code that can create a `Snapshot`, assembles one from window results and stamps, and keeps the last 8.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p07-snapshot-assembly\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** a snapshot exists only when every expected reporter answered. The ninth snapshot evicts the first, and lookup of the first returns empty. Stamps round-trip by value.\n- [ ] **Live:** not reachable from a host here. P26 returns real snapshots to Claude Code and names this PR.\n- [ ] **Perf:** measured at the MCP endpoint in P26 (`sp_measure` reply within 100 ms of the last window result). No separate probe, because this runs once per window on the hub thread.",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P08",
+    "title": "P08: Reach, check_layer and effective",
+    "body": "One pure function defines how far each control may move next, and the track's re-check uses the same function.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p08-reach-check_layer-and-effective\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** property tests with Catch2 `GENERATE(take(10000, random(...)))` over user values, committed offsets and every control. `reach` contains 0. `lo <= hi`. Each side equals a brute-force reference written in the test from the section 7 formula. Every delta inside `reach` passes `check_layer(Trial, ...)`, and every delta outside it fails. A user edit that pushes u + a past a bound closes that side to 0 and keeps the other open. `effective()` never leaves the absolute range. Table cases: every row of the section 7 limits table.\n- [ ] **Live:** not reachable from a host here. P27 (clamped `sp_apply` through Claude Code) and P31 (track refuses an out-of-reach layer in REAPER) name this PR.\n- [ ] **Perf:** measured in P25's `sp_status` latency box, which computes `reach` for every track on each call. No separate probe.",
+    "labels": [
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P09",
+    "title": "P09: Admit and auto gain",
+    "body": "Every agent move passes `admit()`, which refuses or clamps it, names the reason, and builds the trial layer.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p09-admit-and-auto-gain\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** one table-driven test per rejection and per clamp reason. The retry scenario from section 6: the same `sp_apply` after a commit is `StaleSnapshot`, and after a rollback it is admitted again. A commit leaves the verify snapshot current, by value. `predict_makeup` keeps predicted LUFS within 0.1 dB for the spike's +3 dB at 3 kHz Q 1 case, computed from `tonal_db`.\n- [ ] **Live:** not reachable from a host here. P27 drives `admit` through Claude Code and names this PR.\n- [ ] **Perf:** measured in P27's `sp_apply` overhead box. No separate probe.",
+    "labels": [
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P07",
+      "P08"
+    ]
+  },
+  {
+    "id": "P10",
+    "title": "P10: Wire codec",
+    "body": "Track and hub messages convert between NDJSON lines and the `wire.h` types, matching `schemas/wire/`.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p10-wire-codec\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** for every `schemas/examples/wire.*.json`, parse, serialize, then a ctest step validates the output against its schema and its `to_hub` or `to_track` union with ajv. Every `schemas/examples/invalid/wire.*` file fails to parse. A 4 MiB + 1 byte line is refused. An unknown `t` is skipped and reported. Base64 round-trips a 768 x 30 cell matrix exactly.\n- [ ] **Live:** not reachable from a host here. P24 (fake tracks to the hub) and P30 (REAPER track plugin to `wirehub.py`) carry real traffic and name this PR.\n- [ ] **Perf:** measured in P26's window ingest box (32 window results of about 45 kB within 30 ms of hub thread time). No separate probe.",
+    "labels": [
+      "area/ipc"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P11",
+    "title": "P11: MCP codec",
+    "body": "Tool inputs and outputs convert between JSON and the `mcp.h` types, matching `schemas/tools/`.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p11-mcp-codec\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** same pattern as P10 for `schemas/examples/tools.*` and `schemas/examples/invalid/tools.*`, with ajv on the serialized output. An `EqMove` with no delta is refused at parse, matching `tools.sp_apply.input+eq_move_without_delta.json`.\n- [ ] **Live:** not reachable from a host here. P25 serves it to Claude Code and MCP Inspector CLI and names this PR.\n- [ ] **Perf:** measured in P25's `sp_status` latency box. No separate probe.",
+    "labels": [
+      "area/mcp"
+    ],
+    "depends_on": [
+      "P09",
+      "P10"
+    ]
+  },
+  {
+    "id": "P12",
+    "title": "P12: plan_window and next_action",
+    "body": "The window rule and the next-action table become two pure functions.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p12-plan_window-and-next_action\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `plan_window` cases. 4 bars at 120 bpm, 48 kHz gives 384 000 samples and a start that is a multiple of 1024. A start past the loop end wraps. A stopped transport gives `nullopt`. `LoopUnknown` with `fallback_bars = 4` gives 4 bars from tempo and time signature, including 3/4. `next_action` has one test per row of the section 6 table.\n- [ ] **Live:** not reachable from a host here. P26 (`next_action` on every reply) and P32 (windows armed in REAPER) name this PR.\n- [ ] **Perf:** not applicable. Constant-time arithmetic, called once per tool call.",
+    "labels": [
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P13",
+    "title": "P13: verify()",
+    "body": "A trial's verdict comes from its stated expectations and the blocking collateral, never from the agent's account afterwards.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p13-verify\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `improved`, `neutral`, `regressed` and `invalid` cases built through `core/tests/support/`. Each blocking collateral code alone turns an otherwise improved trial into `regressed`, or `invalid` for `mix_check_changed`. `disposition()` is exercised for all four verdicts.\n- [ ] **Live:** not reachable from a host here. P27 shows real verdicts to Claude Code and names this PR.\n- [ ] **Perf:** not applicable. Runs once per trial over at most 64 tracks.",
+    "labels": [
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P07",
+      "P12"
+    ]
+  },
+  {
+    "id": "P14",
+    "title": "P14: step(): measure path",
+    "body": "The loop reducer handles everything from `Idle` to `Ready`: playback waits, the baseline window, aborts and parked `sp_measure` calls.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p14-step-measure-path\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** scripted event sequences with a fake clock. Each measure-path edge from the diagram. A parked measure call is answered at `Ready`, at `WaitingForPlayback`, or at its deadline. A dropped call changes no state. Repeated `EvTick` and `EvTransport` events give the same model.\n- [ ] **Live:** not reachable from a host here. P26 drives it through `sp_measure` and names this PR.\n- [ ] **Perf:** measured in P26's `sp_measure` reply box. No separate probe.",
+    "labels": [
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P13"
+    ]
+  },
+  {
+    "id": "P15",
+    "title": "P15: step(): trial path",
+    "body": "The reducer runs a trial from `sp_apply` through apply, settle, verdict, commit or rollback, and `sp_resolve`.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p15-step-trial-path\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** each trial edge from the diagram. The iteration counter counts rolled-back applies. A parked apply is answered at `Ready`, `AwaitingDecision`, `WaitingForPlayback`, `Paused`, or its deadline. `Committing` waits for every ack before `Ready`, and its baseline is the verify snapshot. `sp_resolve commit` outside `AwaitingDecision` is refused. A refused ack rolls back.\n- [ ] **Live:** not reachable from a host here. P27 drives it through `sp_apply` and `sp_resolve` and names this PR.\n- [ ] **Perf:** measured in P27's `sp_apply` overhead box. No separate probe.",
+    "labels": [
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P09",
+      "P14"
+    ]
+  },
+  {
+    "id": "P16",
+    "title": "P16: step(): interruptions and human controls",
+    "body": "The reducer handles everything that cuts a pass short: a lost track, a stop or seek mid-verify, Hold, the iteration cap, Continue, `revert_all` and faults.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p16-step-interruptions-and-human-controls\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** each remaining edge. Only `EvUserContinue` leaves `Paused`, and no MCP event does. Hold during `Settling` rolls back, then pauses. A lost track in `Applying`, `Settling` or `AwaitingDecision` rolls back the whole trial.\n- [ ] **Live:** not reachable from a host here. P35 (Continue and Hold in the master window) and P38 (the iteration cap with Claude Code) name this PR.\n- [ ] **Perf:** not applicable. Same reducer, no new hot path.",
+    "labels": [
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P15"
+    ]
+  },
+  {
+    "id": "P17",
+    "title": "P17: DSP oracle and golden fixtures",
+    "body": "The spike #5 Python becomes the reference oracle, and CI generates the golden signals and expected values that the C++ `Analyzer` must match.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p17-dsp-oracle-and-golden-fixtures\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** a ctest test runs `run_all.py` and diffs its output against the committed `results.txt`. The diff must be empty, which proves the move changed nothing. `expected.json` has one entry per PASS row, 73 in all.\n- [ ] **Live:** the oracle runs against real ffmpeg `ebur128` on the generated files, as the spike did. Pass means the ffmpeg rows match the committed values.\n- [ ] **Perf:** not applicable. Test tooling. Record the export wall time (the spike's run takes about 12 s).",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P18",
+    "title": "P18: Analyzer: loudness, true peak, crest",
+    "body": "The C++ `Analyzer` measures integrated LUFS, true peak and crest factor to the spike #5 definitions.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p18-analyzer-loudness-true-peak-crest\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** for each golden entry in these sections, the C++ value is within the spike's tolerance of the external reference (for example +/-0.1 LU for EBU 3341 cases 1 to 5) and within 0.01 dB of the oracle's own value. The 44.1 kHz sine case reads -23.0 +/- 0.1 LUFS.\n- [ ] **Live:** `verify/reaper/run.sh` renders a REAPER project with the oracle's drum, bass and pad loop. `sp-analyze` on the render agrees with `ffmpeg -af ebur128=peak=true` on the same file within 0.1 LU and 0.2 dB TP.\n- [ ] **Perf:** `core/bench/analyzer` measures thread CPU time per second of 48 kHz stereo audio, pushed in random blocks of 15 to 512 samples. No trunk baseline. Fails above 0.5% of one core.",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P17"
+    ]
+  },
+  {
+    "id": "P19",
+    "title": "P19: Analyzer: stereo, bands, tonal",
+    "body": "The `Analyzer` adds phase correlation, stereo width, balance, the 7 bands and the gain-invariant `tonal_db`.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p19-analyzer-stereo-bands-tonal\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** golden entries for these sections, with the same two tolerances as P18. `tonal_db` changes by at most 0.01 dB after a -10 dB gain. A hard-left source reads correlation `nullopt`.\n- [ ] **Live:** `sp-analyze` on the same REAPER render as P18 agrees with the oracle run on that file within 0.05 dB per band.\n- [ ] **Perf:** `core/bench/analyzer`, baseline is P18's number on trunk. Fails above 1.2% of one core in total.",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P18"
+    ]
+  },
+  {
+    "id": "P20",
+    "title": "P20: Analyzer: cells and the streaming window",
+    "body": "The `Analyzer` produces the 30-cell matrix on the shared 1024-sample grid and gives the same answer for any block size and for an exact start sample.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p20-analyzer-cells-and-the-streaming-window\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** golden entries for the window and settling rows. The same signal pushed in fixed 512-sample blocks and in random blocks of 15 to 512 gives identical metrics and cells, within 1e-6 relative. A start offset of 37 samples inside a block gives the same cells as a signal trimmed by 37 samples.\n- [ ] **Live:** `sp-analyze --cells` on a REAPER render matches the oracle's cell matrix for that file within 0.05 dB per cell, for cells above -90 dB.\n- [ ] **Perf:** `core/bench/analyzer`, baseline is P19's number on trunk. Fails above 2% of one core for the full analyzer.",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P19"
+    ]
+  },
+  {
+    "id": "P21",
+    "title": "P21: C2 masking and mix_check",
+    "body": "Snapshots carry C2 masking alerts and the `mix_check` that flags moved DAW faders.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p21-c2-masking-and-mix_check\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** each of the 12 cases gets the severity in the spike's C2 column. Case 1 after a -20 dB gain on every track reads -0.34 +/- 0.05 dB. Case 10 reads -3.96 +/- 0.05 dB. `mix_check` reads `ok` for tracks that sum to the master and `suspect` after a 3 dB change to one track that the master does not see.\n- [ ] **Live:** two stems rendered from REAPER (the case 1 signals placed as media) give `sp-analyze --masking` within 0.05 dB of the oracle's `overlap_db` on the same files.\n- [ ] **Perf:** `core/bench/analyzer` times the masking pass for 32 tracks over an 8 s window. Fails above 20 ms, because it runs on the hub thread before each `sp_measure` reply.",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P07",
+      "P20"
+    ]
+  },
+  {
+    "id": "P22",
+    "title": "P22: sp-net transport",
+    "body": "One loopback listener serves both NDJSON and HTTP from a single `poll` loop.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p22-sp-net-transport\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** loopback tests with real sockets. A blocker on 47900 moves the listener to 47901. 14 bind and close cycles all rebind 47900. A slow reader is dropped at 1 MiB backlog. An oversized line closes the connection. The first byte routes correctly.\n- [ ] **Live:** curl and `nc` against the ctest fixture server. `curl -X GET` gets 405. `curl -H 'Origin: http://evil.example'` gets 403. `nc` sending a JSON line gets the NDJSON echo.\n- [ ] **Perf:** a ctest benchmark sends 32 concurrent 45 kB lines. No trunk baseline. Fails if the loop takes over 20 ms of CPU to receive them, or if an idle loop uses over 0.1% of one core.",
+    "labels": [
+      "area/ipc"
+    ],
+    "depends_on": [
+      "P01"
+    ]
+  },
+  {
+    "id": "P23",
+    "title": "P23: Discovery, token and binding rules",
+    "body": "Hubs publish discovery records, every process shares one install token, and tracks and masters apply the binding and standby rules from architecture section 4.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p23-discovery-token-and-binding-rules\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** a reader racing 1 000 publishes never sees a partial file. A record whose pid is dead is dropped. Two processes creating the token at once end with one token, mode 0600. `choose_hub` has one test per rule and one for the picker case. `should_standby` covers the tie on `started_unix_ms` broken by instance string.\n- [ ] **Live:** two real processes (the fixture binary) publish records. `kill -9` one, and the other's `list_live` drops it within one read. `stat -f %Lp <dir>/token` prints 600.\n- [ ] **Perf:** not applicable. File operations at connect time and every 2 s, off every real-time path.",
+    "labels": [
+      "area/ipc"
+    ],
+    "depends_on": [
+      "P22"
+    ]
+  },
+  {
+    "id": "P24",
+    "title": "P24: Hub registry and track link",
+    "body": "The hub accepts track connections, checks the token and protocol, applies the binding rules, keeps the registry, and detects lost links.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p24-hub-registry-and-track-link\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** registry tests with a fake `TrackLink` and fake clock. One test per reject code. Proto negotiation picks the highest shared major. A second `hello` with a live uid gets `duplicate_track`. Silence of 5 s emits `EvTrackLost`.\n- [ ] **Live:** `verify/scenarios/hub_registry.py` starts `sp-hubd`, 4 fake tracks and 1 client with a wrong token. Pass means 4 welcomes, 1 `bad_token` reject, and track lost logged 5 to 6 s after one fake track is killed with `kill -STOP`. The real track plugin arrives in P30.\n- [ ] **Perf:** `sp-hubd` with 32 fake tracks idle for 60 s. No trunk baseline. Fails if the hub thread uses over 0.5% of one core.",
+    "labels": [
+      "area/ipc"
+    ],
+    "depends_on": [
+      "P10",
+      "P23"
+    ]
+  },
+  {
+    "id": "P25",
+    "title": "P25: MCP endpoint and sp_status",
+    "body": "An MCP client connects to the hub over Streamable HTTP and reads the mix with `sp_status`.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p25-mcp-endpoint-and-sp_status\nReview gate: yes. The agent sees the tool list, the `sp_status` description and its replies for the first time.\n\n## Verification\n\n- [ ] **Unit:** router tests for each method and version, 401 without a token, 403 for a foreign `Origin`, and 405 for GET. The `sp_status` output validates against `schemas/tools/sp_status.output.json` with ajv in ctest. `reach` matches `GuardrailEngine::reach` for each track.\n- [ ] **Live:** `verify/scenarios/mcp_status.py` runs `sp-hubd` with 4 fake tracks. `claude -p --strict-mcp-config --mcp-config <generated> --allowedTools mcp__sp__sp_status \"Call sp_status once. Reply with the track names and the level reach of the first track.\"` returns the 4 names and the reach that `sp-hubd` logs. MCP Inspector CLI `--method tools/list` shows exactly one tool. The hub log shows `server/discover` answered, not -32601. Covers P08, P11 and P12.\n- [ ] **Perf:** `verify/mcp_latency.py` sends 200 sequential `sp_status` calls with 32 fake tracks. No trunk baseline. Fails if p99 is above 20 ms.",
+    "labels": [
+      "area/mcp"
+    ],
+    "depends_on": [
+      "P11",
+      "P12",
+      "P24"
+    ]
+  },
+  {
+    "id": "P26",
+    "title": "P26: Measure orchestration and sp_measure",
+    "body": "The hub arms windows on every track, builds a snapshot when they report, and answers `sp_measure` by long-poll.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p26-measure-orchestration-and-sp_measure\nReview gate: yes. `sp_measure` replies, `user_prompt` text and the masking warning are new to the agent.\n\n## Verification\n\n- [ ] **Unit:** measure tests with fake links. A missing reporter keeps the window open until the deadline. An abort returns to `WaitingForPlayback` with `ask_user_to_play_loop`. Mismatched window starts abort. Masking is omitted for an unmarked host and present for a marked one.\n- [ ] **Live:** `verify/scenarios/mcp_measure.py` runs `sp-hubd` with fake transport playing 4 bars at 120 bpm and 2 fake tracks replaying spike case 1. Claude Code calls `sp_measure` and reports the snapshot id, both tracks' LUFS, and the warning. The LUFS values match the oracle's within 0.1 LU. With the transport stopped, it relays the `user_prompt` text. Covers P07, P14 and P21.\n- [ ] **Perf:** two numbers, no trunk baseline. `sp_measure` must reply within 100 ms of the last window result. Hub thread time to ingest 32 window results of 45 kB must stay under 30 ms. Both are logged by the hub.",
+    "labels": [
+      "area/mcp",
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P14",
+      "P21",
+      "P25"
+    ]
+  },
+  {
+    "id": "P27",
+    "title": "P27: Trial orchestration, sp_apply and sp_resolve",
+    "body": "The agent proposes moves that the hub clamps, tries, verifies and then commits or rolls back on its own, asking only on a neutral verdict.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p27-trial-orchestration-sp_apply-and-sp_resolve\nReview gate: yes. `sp_apply`, `sp_resolve`, their descriptions and every refusal the agent can read are new.\n\n## Verification\n\n- [ ] **Unit:** trial tests with fake links. A refused ack rolls back. `revert_all` restores checkpoint 0 to every track. Every reconnect table row has a test. The audit log has one line per call, move and verdict.\n- [ ] **Live:** `verify/scenarios/mcp_apply.py` on `sp-hubd` with 2 fake tracks replaying spike case 1. Claude Code is told to reduce the 2 to 4 kHz overlap. Pass means four things. One: an `sp_apply` that cuts one track 2 to 4 kHz is `committed` with a `met` expectation. Two: a +10 dB level request comes back clamped to +3 dB with `clamp: step`. Three: an `sp_apply` on an old `based_on` is `stale_snapshot` with `next_action: call_measure`. Four: the audit log holds every call. Covers P08, P09, P13, P15 and P16.\n- [ ] **Perf:** `sp_apply` wall time minus ack, ramp, margin, window and one frame. No trunk baseline. Fails above 150 ms.",
+    "labels": [
+      "area/mcp",
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P16",
+      "P26"
+    ]
+  },
+  {
+    "id": "P28",
+    "title": "P28: Track plugin parameters and strip",
+    "body": "SP Track becomes a working channel strip whose host parameters are the user layer.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p28-track-plugin-parameters-and-strip\nReview gate: yes. Parameter names, ranges and order show in every DAW's automation lanes and generic editor.\n\n## Verification\n\n- [ ] **Unit:** `TrackParams` maps every host range to `RtParams` and back. State save then load restores every value exactly.\n- [ ] **Live:** `strip_render` renders pink noise through SP Track at level +6 dB, pan 0.5, width +3 dB, and band 3 at 1 kHz, +6 dB, Q 1. `sp-analyze` on the render against the dry render reads level +6.00 +/- 0.05 dB, width +3.00 +/- 0.05 dB, and a band delta within 0.1 dB of the RBJ prediction. `automation` writes a level envelope and checks that no sample-to-sample step in the render exceeds the step of a 20 ms linear ramp. Run for VST3, AU and CLAP. Covers P05 and P06.\n- [ ] **Perf:** `bench/ab.sh main` against P04's pass-through baseline, with every ramp active. Fails if mean is above 4 us or p99.9 above 40 us per 64-sample block, any allocation is counted, or RTSan reports. REAPER render time of `strip_render` with 8 instances must be at least 0.8 times the P02 pass-through render speed.",
+    "labels": [
+      "area/dsp",
+      "area/host"
+    ],
+    "depends_on": [
+      "P03",
+      "P04",
+      "P05",
+      "P06"
+    ]
+  },
+  {
+    "id": "P29",
+    "title": "P29: Track host info",
+    "body": "SP Track learns its name, colour and role from every format that offers them, without the spike's JUCE patch.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p29-track-host-info\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `HostInfo` merges partial updates (name only, colour only) without losing the other field. A user override beats a host name.\n- [ ] **Live:** `standard_session` scripts the manual kit's session (128 bpm 3/4, 4 named tracks, loop bars 2 to 5, rename mid-play) for VST3, AU and CLAP. Pass means names 4/4, the rename logged within 1 s, colour present for VST3 and CLAP, VST3 namespace `MASTER` on a master-slot instance, and CLAP `IS_FOR_MASTER` true there.\n- [ ] **Perf:** message-thread work only. `bench/ab.sh main` must show no regression by the A/B rule.",
+    "labels": [
+      "area/host"
+    ],
+    "depends_on": [
+      "P28"
+    ]
+  },
+  {
+    "id": "P30",
+    "title": "P30: Track network client",
+    "body": "SP Track finds its hub, connects out, registers, reports its state, and survives the hub going away.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p30-track-network-client\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `track_client` tests against an in-process scripted server. Backoff timing with a fake clock. A reject stops retries until discovery changes. A torn line is buffered, not parsed.\n- [ ] **Live:** `track_connect` in REAPER with `wirehub.py`. Pass means 4 valid `hello`s, a rename reaching `track_state` within 1 s, and reconnect within 2.5 s after `wirehub.py` is killed and restarted. With a wrong token in `wirehub.py`, the tracks log `bad_token` and keep playing audio (the render still nulls). Covers P10.\n- [ ] **Perf:** `bench/ab.sh main` shows no audio-thread regression. Net thread CPU, idle with heartbeats, from the plugin's own log, fails above 0.1% of one core per track.",
+    "labels": [
+      "area/ipc"
+    ],
+    "depends_on": [
+      "P10",
+      "P23",
+      "P29"
+    ]
+  },
+  {
+    "id": "P31",
+    "title": "P31: Track agent layer and persistence",
+    "body": "SP Track applies agent offsets on top of the user's settings, re-checks every layer, and saves the committed layer with the project.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p31-track-agent-layer-and-persistence\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `AgentState` tests for each op, idempotent repeats, an out-of-reach trial refused with `layer_outside_limits`, a restore beyond the cumulative limit refused, and `user_rev` not bumping when a value changes in 2 or more blocks within one loop pass.\n- [ ] **Live:** `agent_layer` in REAPER with `wirehub.py`. One: a trial of +3 dB level, then commit, then `Main_SaveProject`, then `wirehub.py` stops, then `-renderproject`. The render reads +3.00 +/- 0.05 dB against the dry render. Two: a trial of +4 dB is acked `ok:false` and the render is unchanged. Three: `wirehub.py` killed mid-trial, then 10 s later `track_state` shows no trial. Four: `reaper.Undo_CanUndo2(0)` is the same before and after the commit. Covers P08.\n- [ ] **Perf:** `bench/ab.sh main` with a new layer every block. Fails if mean rises past the A/B rule over P28, or any allocation is counted.",
+    "labels": [
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P08",
+      "P30"
+    ]
+  },
+  {
+    "id": "P32",
+    "title": "P32: Track window capture",
+    "body": "On `window_arm`, every track starts its window at the same timeline sample, analyses it off the audio thread, and reports the metrics and cells.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p32-track-window-capture\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `WindowCapture` driven by a test that feeds blocks of random size 15 to 512 with a known timeline. The start offset is exact. A stop mid-window aborts with `transport_stopped`. A full ring aborts with `overrun`. Nothing is copied while idle.\n- [ ] **Live:** `window_capture` in REAPER with the oracle drum loop as media on 4 tracks, looping 4 bars at 120 bpm. Pass means all 4 window results name the same start sample, and each track's LUFS is within 0.1 LU of `ffmpeg ebur128` on the matching 8 s slice of the source file. Stopping mid-window gives `transport_stopped`. An offline render with the window armed gives metrics within 0.05 dB of the real-time run. Covers P05 and P20.\n- [ ] **Perf:** `bench/ab.sh main`, armed against idle. Fails if the armed copy adds more than 1 us mean, or any allocation is counted. Analysis-thread CPU per track, from the plugin's per-window log over 60 s in REAPER, fails above 3% of one core.",
+    "labels": [
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P20",
+      "P31"
+    ]
+  },
+  {
+    "id": "P33",
+    "title": "P33: PDC alignment gate in REAPER",
+    "body": "The section 11 gate runs in REAPER, and masking reaches the agent only if track frames line up after plugin delay compensation.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p33-pdc-alignment-gate-in-reaper\nReview gate: yes. Passing turns on masking alerts in `sp_measure` for REAPER.\n\n## Verification\n\n- [ ] **Unit:** `pdc_gate.py`'s onset finder returns the right frame on a synthetic cell matrix with a known onset.\n- [ ] **Live:** `pdc_gate` in REAPER for each format. Pass means both tracks' onsets fall in the same 1024-sample frame. A control run with PDC turned off in the project must put them 2 frames apart, which proves the gate can fail. Then `sp-hubd`, configured as REAPER, includes masking alerts in an `sp_measure` reply.\n- [ ] **Perf:** not applicable. Adds a test JSFX and a table entry, and no runtime code path.",
+    "labels": [
+      "area/host",
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P26",
+      "P32"
+    ]
+  },
+  {
+    "id": "O2",
+    "title": "O2: Operator: PDC gate in Bitwig, Live and Logic",
+    "body": "Masking turns on for each host where track frames line up after delay compensation, and stays off with a warning where they do not.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#o2-operator-pdc-gate-in-bitwig-live-and-logic\nReview gate: operator run.\n\n## Verification\n\n- [ ] **Unit:** `core/tests/hub/measure_test.cpp` still passes with the new table.\n- [ ] **Live:** this checkpoint is the live run. Pass means every listed host has a row, or a written reason it could not run.\n- [ ] **Perf:** not applicable. Measurement only.",
+    "labels": [
+      "spike",
+      "area/host",
+      "area/dsp"
+    ],
+    "depends_on": [
+      "P33"
+    ]
+  },
+  {
+    "id": "P34",
+    "title": "P34: Master plugin hosts the hub",
+    "body": "SP Master runs the hub inside the DAW, with transport from its audio thread and its own master-bus analysis.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p34-master-plugin-hosts-the-hub\nReview gate: no. No new tool or reply. The endpoint is the one reviewed in P25 to P27.\n\n## Verification\n\n- [ ] **Unit:** `HubHost` start and stop under a fake transport. Stop withdraws the record and releases the port.\n- [ ] **Live:** `master_lifecycle` in REAPER. Claude Code with a direct URL and token runs `sp_status`, `sp_measure` and one `sp_apply`, and gets 4 named tracks, a snapshot, and a verdict. Removing SP Master closes the port and removes the record within 1 s. Re-inserting it brings the tracks back within 2 s. A duplicated master with copied state goes standby (record `standby: true`, no port). `two_projects` runs two REAPER instances with two projects, and each track binds to its own project's hub.\n- [ ] **Perf:** `bench/ab.sh main` for SP Master. Fails if mean is above 2 us or p99.9 above 30 us, or any allocation is counted. Master destructor fails above 150 ms (spike #2 saw 4 to 102 ms). `verify/mcp_latency.py` against REAPER with 32 tracks (4 real, 28 fake) fails if `sp_status` p99 is above 20 ms.",
+    "labels": [
+      "area/ipc",
+      "area/mcp"
+    ],
+    "depends_on": [
+      "P27",
+      "P32",
+      "O1"
+    ]
+  },
+  {
+    "id": "P35",
+    "title": "P35: Master plugin window",
+    "body": "The human sees the loop state and the agent's prompts, presses Continue or Hold, and copies a working setup command.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p35-master-plugin-window\nReview gate: yes. This is the human's view of the loop.\n\n## Verification\n\n- [ ] **Unit:** commands from the queue reach `step()` as `EvUserContinue` and `EvUserHold`, in order. The setup command string contains the live port and token.\n- [ ] **Live:** `master_ui` in REAPER drives the editor with `orca computer`. After 4 applies, Claude Code relays the `user_prompt`. Pressing **Continue** makes the next `sp_status` show `ready` with budget 0 of 4. **Hold** during a trial rolls it back. The **Copy setup command** text, parsed and run as curl, returns `sp_status`. If the FX window cannot be reached in the background (spike #1 hit this), the operator clicks during review and the PR links screenshots. Covers P16.\n- [ ] **Perf:** `bench/ab.sh main` with the editor open against closed must show no audio-thread regression. Editor repaint CPU fails above 2% of one core.",
+    "labels": [
+      "area/host"
+    ],
+    "depends_on": [
+      "P34"
+    ]
+  },
+  {
+    "id": "P36",
+    "title": "P36: Track plugin window",
+    "body": "The human names a track, sets its role, sees and compares the agent's work, and bakes or clears it.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p36-track-plugin-window\nReview gate: yes. Bake writes host parameters, which the DAW records in undo.\n\n## Verification\n\n- [ ] **Unit:** Bake computes host values equal to `effective(user, committed)` and zeroes the layer. Both Bake and Clear bump `layer_rev`.\n- [ ] **Live:** `track_ui` in REAPER, driven with `orca computer`, or by the operator if the window is unreachable. After a committed +3 dB layer, **Bake** nulls a render against the pre-bake render at or below -90 dBFS, and `Undo_CanUndo2` names the parameter change. **Clear** makes the render match the pre-agent render. A name override shows up in `sp_status` within 1 s. An `sp_apply` on a snapshot from before the bake is `stale_snapshot`.\n- [ ] **Perf:** `bench/ab.sh main` with the editor open against closed must show no audio-thread regression.",
+    "labels": [
+      "area/host",
+      "area/guardrails"
+    ],
+    "depends_on": [
+      "P32",
+      "P35"
+    ]
+  },
+  {
+    "id": "P37",
+    "title": "P37: stdio bridge",
+    "body": "Claude Desktop, and any client with two projects open, reach the right hub through `sonic-portal-mcp`.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p37-stdio-bridge\nReview gate: yes. Adds `sp_projects` and the `select_project` flow that the agent sees.\n\n## Verification\n\n- [ ] **Unit:** bridge tests against two in-process hubs. Auto-select with one hub. `project_not_selected` with two. `session_mismatch` after the selected hub's session changes. `schemas.validate` covers the new schema and examples.\n- [ ] **Live:** `bridge_two_projects` with two REAPER instances and two masters, and Claude Code registered through `--mcp-config` with the bridge as a stdio command. Pass means the first hub tool call returns `project_not_selected`, then after `sp_projects select` the agent reads the chosen project's track names, and closing that project makes the next call fail with `session_mismatch` and list one project.\n- [ ] **Perf:** bridge added latency over a direct HTTP call, 200 `sp_status` calls each way. Fails if p99 overhead is above 15 ms.",
+    "labels": [
+      "area/mcp"
+    ],
+    "depends_on": [
+      "P27"
+    ]
+  },
+  {
+    "id": "P38",
+    "title": "P38: Closed loop in REAPER with Claude Code",
+    "body": "Claude Code balances a REAPER session through the four tools, from first status to a human Continue, with every guardrail held. This is the M1 acceptance run.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p38-closed-loop-in-reaper-with-claude-code\nReview gate: no. No interaction changes. The operator signs off the acceptance evidence.\n\n## Verification\n\n- [ ] **Unit:** the scenario's predicates are pytest cases over a recorded audit log, so a failing run is diagnosed offline.\n- [ ] **Live:** `e2e_closed_loop` passes every predicate.\n  - [ ] The audit log shows `sp_status`, then `sp_measure`, then `sp_apply` calls, and every reply has `next_action`.\n  - [ ] At least one trial reaches a verdict, and each verdict's disposition matches what happened (commit, rollback or wait).\n  - [ ] Every committed agent offset is inside the section 7 limits, checked against `Limits` in code.\n  - [ ] The high 2 to 4 kHz alert drops in severity, or each trial that targeted it was rolled back with a reason.\n  - [ ] At the iteration cap, the agent relays the `user_prompt`. After **Continue**, it carries on.\n  - [ ] `Undo_CanUndo2` is unchanged by agent work.\n  - [ ] After save, quit and reopen, the committed layers are back and an offline render matches the pre-quit render within 0.05 dB.\n  - [ ] Covers P16 and P33.\n- [ ] **Perf:** during the run, measured in REAPER. `sp_measure` and `sp_apply` wall times fail more than 1 s over the design times. Each plugin's audio-thread p99.9 from its own block-time log fails over its ceiling. Analysis CPU per track fails above 3%. Hub CPU fails above 0.5% while idle between calls.",
+    "labels": [
+      "area/mcp"
+    ],
+    "depends_on": [
+      "P33",
+      "P35",
+      "P36",
+      "P37"
+    ]
+  },
+  {
+    "id": "O3",
+    "title": "O3: Operator: closed loop in a second DAW and Claude Desktop",
+    "body": "The closed loop works outside REAPER, and Claude Desktop reaches it through the bridge.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#o3-operator-closed-loop-in-a-second-daw-and-claude-desktop\nReview gate: operator run.\n\n## Verification\n\n- [ ] **Unit:** not applicable. No code.\n- [ ] **Live:** this checkpoint is the live run. Pass means each row meets P38's predicates, or the row records which predicate failed and why.\n- [ ] **Perf:** record each plugin's audio-thread p99.9 and the analysis CPU per track from the plugin logs, as a comparison with REAPER. No fail threshold, because the hosts differ.",
+    "labels": [
+      "spike",
+      "area/host",
+      "area/mcp"
+    ],
+    "depends_on": [
+      "P38"
+    ]
+  },
+  {
+    "id": "P39",
+    "title": "P39: Windows build",
+    "body": "`sp-net`, both plugins (VST3 and CLAP) and the bridge build and pass their unit tests on Windows. Live Windows hosts stay out of M1.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p39-windows-build\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `ctest -R net` and `ctest -R bridge` pass on `windows-2025`. pluginval strictness 5 passes on both VST3 builds.\n- [ ] **Live:** none in CI. Optional operator run in REAPER for Windows using `verify/scenarios/master_lifecycle.py` steps by hand, recording any Windows Firewall prompt.\n- [ ] **Perf:** not applicable for M1. Windows numbers would need a Windows bench machine, which M1 does not have.",
+    "labels": [
+      "area/ipc",
+      "area/host"
+    ],
+    "depends_on": [
+      "P04",
+      "P38"
+    ]
+  },
+  {
+    "id": "P40",
+    "title": "P40: Remove the probe prototype, record the as-built design",
+    "body": "The repo keeps one version of each truth. The throwaway probe goes, and the architecture document describes what was built.\n\nPlan section: https://github.com/nate-raubenheimer/sonic-portal/blob/main/docs/plan/m1.md#p40-remove-the-probe-prototype-record-the-as-built-design\nReview gate: no.\n\n## Verification\n\n- [ ] **Unit:** `ctest` and `schemas.validate` still pass. Every relative link in `docs/` resolves, checked by a link-check run in the PR.\n- [ ] **Live:** `verify/reaper/run.sh load` still passes, because nothing it needs lived in the probe.\n- [ ] **Perf:** not applicable. Docs and deletion only.",
+    "labels": [
+      "planning"
+    ],
+    "depends_on": [
+      "O1",
+      "O2",
+      "O3"
+    ]
+  }
+]
