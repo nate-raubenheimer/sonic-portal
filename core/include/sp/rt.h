@@ -2,10 +2,17 @@
 // It reads RtParams and EpochRequest, and writes BlockMeta plus samples into SampleRing.
 // Everything here is preallocated in prepareToPlay or at construction.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <optional>
+#include <span>
 #include <type_traits>
+#include <vector>
 #include "sp/domain.h"
 
 namespace sp::rt {
@@ -26,29 +33,85 @@ static_assert(std::is_trivially_copyable_v<RtParams>);
 
 // One writer (serialised by TrackController's mutex, which the audio thread never takes), one
 // reader (the audio thread). publish() copies into the back slot and swaps it in. acquire() is one
-// atomic exchange at block start. T is trivially copyable, so nothing allocates.
+// atomic load, plus one exchange when a newer value is waiting. The reader never sees a value older
+// than one it already saw. Before the first publish, acquire() returns T{}.
 template <class T>
 class TripleBuffer {
     static_assert(std::is_trivially_copyable_v<T>);
+    static_assert(std::atomic<std::uint8_t>::is_always_lock_free);
 public:
-    void publish(const T& value) noexcept;
-    const T& acquire() noexcept;
+    void publish(const T& value) noexcept {
+        slots_[back_] = value;
+        back_ = middle_.exchange(back_ | kFresh, std::memory_order_acq_rel) & kIndex;
+    }
+    // The reference stays valid until the next acquire().
+    const T& acquire() noexcept {
+        if (middle_.load(std::memory_order_relaxed) & kFresh)
+            front_ = middle_.exchange(front_, std::memory_order_acq_rel) & kIndex;
+        return slots_[front_];
+    }
 private:
+    static constexpr std::uint8_t kFresh = 0x80, kIndex = 0x03;
     std::array<T, 3> slots_{};
     std::atomic<std::uint8_t> middle_{1};  // slot index, high bit = fresh
     std::uint8_t back_ = 0, front_ = 2;
 };
 
-// Net thread -> audio thread: "window `epoch` starts at timeline sample `start_sample` and lasts
-// `length_samples` processed samples". A seqlock over atomics: the writer makes seq odd, stores the
-// fields, makes seq even. The audio thread reads seq, the fields, then seq again, and on a torn read
-// tries again next block. Every field is atomic, so a torn read is a retry, not a data race.
-struct EpochRequest {
-    std::atomic<std::uint32_t> seq{0};
-    std::atomic<std::uint32_t> epoch{0};          // low 32 bits of the WindowId. 0 = disarmed.
-    std::atomic<std::int64_t> start_sample{0};    // grid aligned, inside the loop range
-    std::atomic<std::int64_t> length_samples{0};
+// A value of trivially copyable T behind a seqlock whose storage is all atomics, so a torn read is
+// a retry, not a data race. One writer, any number of readers, neither ever waits. The writer makes
+// seq odd, stores the words, makes seq even. A reader loads seq, the words, then seq again, and
+// try_load() returns nullopt when the two differ or a write was in progress.
+//
+// Release stores and acquire loads on every word, instead of fences, keep the ordering visible to
+// ThreadSanitizer and to GCC's -Wtsan.
+template <class T>
+class SeqCell {
+    static_assert(std::is_trivially_copyable_v<T>);
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+    static constexpr std::size_t kWords = (sizeof(T) + 7) / 8;
+    using Words = std::array<std::uint64_t, kWords>;
+public:
+    SeqCell() noexcept { store_words(to_words(T{})); }
+
+    void store(const T& value) noexcept {
+        const std::uint64_t s = seq_.load(std::memory_order_relaxed);
+        seq_.store(s + 1, std::memory_order_relaxed);
+        store_words(to_words(value));
+        seq_.store(s + 2, std::memory_order_release);
+    }
+
+    std::optional<T> try_load() const noexcept {
+        const std::uint64_t before = seq_.load(std::memory_order_acquire);
+        if (before & 1) return std::nullopt;
+        Words w{};
+        for (std::size_t i = 0; i < kWords; ++i) w[i] = words_[i].load(std::memory_order_acquire);
+        if (seq_.load(std::memory_order_relaxed) != before) return std::nullopt;
+        T value{};
+        std::memcpy(static_cast<void*>(&value), w.data(), sizeof(T));
+        return value;
+    }
+private:
+    static Words to_words(const T& value) noexcept {
+        Words w{};
+        std::memcpy(w.data(), &value, sizeof(T));
+        return w;
+    }
+    void store_words(const Words& w) noexcept {
+        for (std::size_t i = 0; i < kWords; ++i) words_[i].store(w[i], std::memory_order_release);
+    }
+    std::atomic<std::uint64_t> seq_{0};
+    std::array<std::atomic<std::uint64_t>, kWords> words_;
 };
+
+// Net thread -> audio thread: "window `epoch` starts at timeline sample `start_sample` and lasts
+// `length_samples` processed samples". On a torn read the audio thread tries again next block.
+struct ArmedWindow {
+    std::uint32_t epoch = 0;               // low 32 bits of the WindowId. 0 = disarmed.
+    std::int64_t start_sample = 0;         // grid aligned, inside the loop range
+    std::int64_t length_samples = 0;
+    bool operator==(const ArmedWindow&) const = default;
+};
+using EpochRequest = SeqCell<ArmedWindow>;
 
 inline constexpr std::uint32_t kNoEpochStart = 0xFFFFFFFFu;
 
@@ -68,27 +131,91 @@ struct BlockMeta {
 };
 static_assert(std::is_trivially_copyable_v<BlockMeta>);
 
-// SPSC ring of BlockMeta plus stereo float samples, about 11 s, sized in prepareToPlay. The audio
-// thread pushes only while a window is armed. A full ring sets `overrun` and the track aborts the
-// window. The audio thread never waits.
+// SPSC ring of records, each a BlockMeta, a sample count, then that many left and that many right
+// floats. Sized in prepareToPlay, about 11 s. The audio thread pushes only while a window is armed.
+// A full ring sets the sticky `overrun` flag and the track aborts the window. Neither side waits.
 class SampleRing {
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 public:
+    // Not concurrent with push or pop. Holds capacity_frames stereo frames, less 32 bytes per record.
+    void prepare(std::uint32_t capacity_frames) {
+        data_.assign(std::size_t{capacity_frames} * 2 * sizeof(float), std::byte{});
+        write_.store(0, std::memory_order_relaxed);
+        read_.store(0, std::memory_order_relaxed);
+        overrun_.store(false, std::memory_order_relaxed);
+    }
+
+    // Audio thread. Copies left and right [first_sample, first_sample + count). false: full.
     bool push(const BlockMeta& meta, const float* left, const float* right,
-              std::uint32_t first_sample, std::uint32_t count) noexcept;   // false: full
+              std::uint32_t first_sample, std::uint32_t count) noexcept {
+        const std::uint64_t w = write_.load(std::memory_order_relaxed);
+        const std::uint64_t bytes = sizeof(Header) + std::uint64_t{count} * 2 * sizeof(float);
+        if (data_.size() - (w - read_.load(std::memory_order_acquire)) < bytes) {
+            overrun_.store(true, std::memory_order_relaxed);
+            return false;
+        }
+        const Header header{meta, count};
+        std::uint64_t at = w;
+        at = copy_in(at, &header, sizeof header);
+        at = copy_in(at, left + first_sample, count * sizeof(float));
+        at = copy_in(at, right + first_sample, count * sizeof(float));
+        write_.store(at, std::memory_order_release);
+        return true;
+    }
+
+    // Analysis thread. Copies the oldest record out and returns its sample count, or nullopt when
+    // empty. left and right must hold the largest count pushed.
+    std::optional<std::uint32_t> pop(BlockMeta& meta, std::span<float> left, std::span<float> right) noexcept {
+        const std::uint64_t r = read_.load(std::memory_order_relaxed);
+        if (write_.load(std::memory_order_acquire) == r) return std::nullopt;
+        Header header{};
+        std::uint64_t at = copy_out(r, &header, sizeof header);
+        assert(header.count <= left.size() && header.count <= right.size());
+        at = copy_out(at, left.data(), header.count * sizeof(float));
+        at = copy_out(at, right.data(), header.count * sizeof(float));
+        read_.store(at, std::memory_order_release);
+        meta = header.meta;
+        return header.count;
+    }
+
     bool overrun() const noexcept { return overrun_.load(std::memory_order_relaxed); }
+    void clear_overrun() noexcept { overrun_.store(false, std::memory_order_relaxed); }
+
 private:
+    struct Header { BlockMeta meta; std::uint32_t count; };
+
+    // An unprepared ring never reaches a copy, because push and pop see it as full and empty. The
+    // check keeps the modulo visibly safe for MSVC, whose C4724 otherwise fails the build.
+    std::size_t offset(std::uint64_t at) const noexcept {
+        return data_.empty() ? 0 : static_cast<std::size_t>(at % data_.size());
+    }
+    std::uint64_t copy_in(std::uint64_t at, const void* src, std::size_t n) noexcept {
+        const std::size_t i = offset(at), first = std::min(n, data_.size() - i);
+        std::memcpy(data_.data() + i, src, first);
+        std::memcpy(data_.data(), static_cast<const std::byte*>(src) + first, n - first);
+        return at + n;
+    }
+    std::uint64_t copy_out(std::uint64_t at, void* dst, std::size_t n) const noexcept {
+        const std::size_t i = offset(at), first = std::min(n, data_.size() - i);
+        std::memcpy(dst, data_.data() + i, first);
+        std::memcpy(static_cast<std::byte*>(dst) + first, data_.data(), n - first);
+        return at + n;
+    }
+
+    std::vector<std::byte> data_;
+    std::atomic<std::uint64_t> write_{0}, read_{0};   // byte positions, never wrapped
     std::atomic<bool> overrun_{false};
 };
 
-// Master only: transport as the audio thread saw it, read by the hub every 50 ms. Seqlock over
-// atomics, same rule as EpochRequest.
-struct TransportCell {
-    std::atomic<std::uint32_t> seq{0};
-    std::atomic<bool> playing{false}, looping{false}, non_realtime{false};
-    std::atomic<double> tempo_bpm{120.0}, sample_rate{48000.0};
-    std::atomic<std::int64_t> position{0}, loop_start{0}, loop_end{0};
-    std::atomic<std::int32_t> ts_num{4}, ts_den{4};
-    std::atomic<std::uint64_t> jump_epoch{0};
+// Master only: transport as the audio thread saw it, read by the hub every 50 ms.
+struct Transport {
+    bool playing = false, looping = false, non_realtime = false;
+    double tempo_bpm = 120.0, sample_rate = 48000.0;
+    std::int64_t position = 0, loop_start = 0, loop_end = 0;
+    std::int32_t ts_num = 4, ts_den = 4;
+    std::uint64_t jump_epoch = 0;
+    bool operator==(const Transport&) const = default;
 };
+using TransportCell = SeqCell<Transport>;
 
 } // namespace sp::rt
