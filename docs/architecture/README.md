@@ -39,7 +39,7 @@ The track plugin owns the sound. The master plugin owns the conversation. Each t
 
 | Module | Contents | Depends on | Portable? | Licence |
 |---|---|---|---|---|
-| `sp-core` | `include/sp/*.h` types; `GuardrailEngine` (`reach`, `admit`, `check_layer`); `step()`, `verify()`, `next_action()`; `Analyzer` (LUFS, true peak, FFT bands, C2 masking); `StripProcessor` (gain, pan, M/S width, 5 biquads); JSON codecs for wire and MCP; `Hub` (registry, routing, snapshot builder); ports | C++20 std, one header-only JSON library | Yes. No JUCE, no sockets, no clock, no threads. Compiles on CI with no JUCE include path. | AGPL-3.0-or-later or MIT |
+| `sp-core` | `core/include/sp/*.h` types; `GuardrailEngine` (`reach`, `admit`, `check_layer`); `step()`, `verify()`, `next_action()`; `Analyzer` (LUFS, true peak, FFT bands, C2 masking); `StripProcessor` (gain, pan, M/S width, 5 biquads); JSON codecs for wire and MCP; `Hub` (registry, routing, snapshot builder); ports | C++20 std, one header-only JSON library | Yes. No JUCE, no sockets, no clock, no threads. Compiles on CI with no JUCE include path. | AGPL-3.0-or-later or MIT |
 | `sp-net` | `LineSocket`, `Listener`, minimal HTTP/1.1 server, discovery store, token file, `poll` loop, `Clock` | POSIX, Winsock | Per OS, thin. | AGPL-3.0-or-later or MIT |
 | `sp-juce` | `TrackProcessor`, `MasterProcessor`, editors, host-info adapters, playhead adapter, state (de)serialiser, thread ownership, the `rt.h` implementations | JUCE 8, clap-juce-extensions, `sp-core`, `sp-net` | No. This is the only code that includes JUCE. | AGPL-3.0-or-later |
 | `sonic-portal-mcp` | stdio MCP bridge | `sp-net`, JSON codec | Yes. | AGPL-3.0-or-later or MIT |
@@ -54,7 +54,7 @@ Rules, enforced by CMake target visibility and a CI grep:
 - Never set `AU_SANDBOX_SAFE` on the master AU (spike #1). The track AU may be sandbox safe, because outbound connect works inside the sandbox.
 - Nothing in an MIT-offered module may include a JUCE header or copy JUCE code. The CI grep that keeps JUCE out of `sp-core` also keeps the MIT offer honest.
 
-Testing the pure core: `step()` runs under fake ports with scripted events. `reach()` and `check_layer()` get property tests: for random user values and layers, `reach` contains 0, and every delta inside `reach` passes `check_layer`. The `Analyzer` is checked against the 73 golden checks from `prototypes/telemetry-dsp`. The schemas in `schemas/` are validated by `validate.sh`.
+Testing the pure core: `step()` runs under fake ports with scripted events. `reach()` and `check_layer()` get property tests: for random user values and layers, `reach` contains 0, and every delta inside `reach` passes `check_layer`. The `Analyzer` is checked against the 73 golden checks from `prototypes/telemetry-dsp`. The schemas in `schemas/` are validated by `schemas/validate.sh`.
 
 ## 2. State ownership
 
@@ -82,7 +82,7 @@ The one deliberate duplicate is the committed layer. The track holds it, because
 
 ## 3. Threads and data crossing
 
-The audio thread never allocates, locks, or does I/O. It reads and writes only pre-allocated memory, atomics and lock-free queues. The types are in `include/sp/rt.h`.
+The audio thread never allocates, locks, or does I/O. It reads and writes only pre-allocated memory, atomics and lock-free queues. The types are in `core/include/sp/rt.h`.
 
 | Thread | Where | Does | Receives from | Sends to |
 |---|---|---|---|---|
@@ -110,7 +110,7 @@ Crossings:
 
 **One port, two protocols.** The hub listens on the first free port in 47900..47909. The first byte of a connection decides. `{` is the track protocol, and an uppercase ASCII letter is HTTP. This means one firewall exposure, one discovery value and one thing to bind in a sandbox.
 
-**Messages** (schemas in `schemas/wire/`, direction in the types in `include/sp/wire.h`):
+**Messages** (schemas in `schemas/wire/`, direction in the types in `core/include/sp/wire.h`):
 
 | Direction | `t` | Purpose |
 |---|---|---|
@@ -246,7 +246,7 @@ stateDiagram-v2
     Idle --> Faulted: hub error
 ```
 
-States are one `std::variant` (`include/sp/loop.h`), and each carries only its own data. A `Trial` exists only inside `Applying`, `Settling`, `AwaitingDecision`, `Committing` and `RollingBack`, and it holds the non-null baseline. `Ready` and `Paused` hold the baseline only. `Snapshot` has no public constructor, so "an unsettled snapshot" cannot be built. The agent cannot leave `Paused`. Only `EvUserContinue` from the master window does. Hold in the master window rolls back any trial and pauses.
+States are one `std::variant` (`core/include/sp/loop.h`), and each carries only its own data. A `Trial` exists only inside `Applying`, `Settling`, `AwaitingDecision`, `Committing` and `RollingBack`, and it holds the non-null baseline. `Ready` and `Paused` hold the baseline only. `Snapshot` has no public constructor, so "an unsettled snapshot" cannot be built. The agent cannot leave `Paused`. Only `EvUserContinue` from the master window does. Hold in the master window rolls back any trial and pauses.
 
 **Blocking apply.** `sp_apply` is admitted in `Ready` and parks its call with a deadline of `wait_s`. `step()` answers the parked call when the loop reaches `Ready`, `AwaitingDecision`, `WaitingForPlayback` or `Paused`, or when the deadline passes. On `EvSnapshot` in `Settling`, `step()` calls `verify()` and follows `disposition(verdict)`. `Improved` commits, `Regressed` and `Invalid` roll back, and `Neutral` asks the agent. `disposition` is derived from the report and never stored, so it cannot disagree with it. `LoopModel.last_trial` keeps the outcome, the report and the verify snapshot after the trial state is gone. That lets a late `sp_measure` or `sp_status` report a trial whose `sp_apply` timed out, and lets the reconnect table resend a lost commit.
 
