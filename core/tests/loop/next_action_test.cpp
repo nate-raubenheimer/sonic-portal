@@ -4,19 +4,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "../support/snapshots.h"
 #include "sp/loop.h"
-
-namespace sp {
-// Stand-in for P07's SnapshotBuilder until P07 merges. It builds a baseline with no masking alerts.
-// An alert needs a TrackId, and TrackId::parse is defined in P07. Once P07 merges, build snapshots
-// through core/tests/support and add the ready-with-alert case that gives propose_move.
-class SnapshotBuilder {
-public:
-	static std::shared_ptr<const Snapshot> next_action_test_baseline() {
-		return std::shared_ptr<const Snapshot>(new Snapshot());
-	}
-};
-} // namespace sp
 
 using namespace sp;
 
@@ -28,7 +17,10 @@ struct Case {
 	std::optional<Rejection> refused;
 };
 
-std::shared_ptr<const Snapshot> baseline() { return SnapshotBuilder::next_action_test_baseline(); }
+std::shared_ptr<const Snapshot> baseline() {
+	SnapshotBuilder builder;
+	return test::build_snapshot(builder, Metrics{}, {test::FixtureTrack{"trk_0000a1"}});
+}
 
 Trial trial() {
 	Trial t;
@@ -81,6 +73,7 @@ TEST_CASE("idle, or refusal no_baseline or stale_snapshot: call_measure") {
 }
 
 TEST_CASE("ready with budget left: propose_move, or stop when the baseline has no medium or high masking alert") {
+	REQUIRE(baseline()->masking().empty());
 	check_row(NextAction::Stop, {
 		{"ready, no alerts", Ready{baseline()}, std::nullopt},
 		{"ready, no alerts, move refused within_deadband", Ready{baseline()}, Rejection::WithinDeadband},
