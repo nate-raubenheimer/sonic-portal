@@ -18,9 +18,10 @@ struct Clock {                      // wall clock for timeouts and leases only. 
 };
 
 // Hub side of one track connection. Messages are already parsed and direction-checked.
+// The hub numbers its envelopes, so a welcome or reject can answer the hello's id.
 struct TrackLink {
     virtual ~TrackLink() = default;
-    virtual void send(ConnId to, const wire::ToTrack& msg) = 0;   // non-blocking. Queues, drops the connection on overflow.
+    virtual void send(ConnId to, const wire::Envelope<wire::ToTrack>& msg) = 0;   // non-blocking. Queues, drops the connection on overflow.
     virtual void close(ConnId c) = 0;
 };
 
