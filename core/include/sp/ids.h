@@ -1,6 +1,7 @@
 // Identifiers. Each is its own type so a TrackId cannot be passed as a TrialId.
 #pragma once
 #include <array>
+#include <juce_core/juce_core.h>
 #include <cstdint>
 #include <optional>
 #include <string>
