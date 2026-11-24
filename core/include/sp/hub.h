@@ -1,0 +1,78 @@
+// The hub's track side: answers hello with welcome or reject, keeps the registry of connected tracks,
+// pings every link, and ends a link whose ping goes unanswered. It owns no socket and reads time only
+// through ports::Clock, so the same Hub runs in the master plugin, in sp-hubd and under test fakes.
+#pragma once
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+#include "sp/ids.h"
+#include "sp/loop.h"
+#include "sp/ports.h"
+#include "sp/units.h"
+#include "sp/wire.h"
+
+namespace sp::hub {
+
+struct HubConfig {
+    wire::HubInfo info;                          // session, label, pid and version, sent in every welcome
+    std::string instance;                        // this hub's discovery record, so binding can tell it apart
+    std::optional<SessionId> forked_from;        // set after "Make this a separate project"
+    wire::ProtoRange proto{wire::kProtocolMajor, wire::kProtocolMajor};
+    Millis heartbeat{1000};                      // ping period
+    Millis link_timeout{5000};                   // a link ends when a ping stays unanswered this long
+};
+
+// One registered track, from its welcome until its link ends.
+struct TrackEntry {
+    ConnId conn;
+    TrackId id;
+    wire::Hello hello;                           // pid, format, version and resume, as the track sent them
+    std::optional<wire::TrackState> state;       // the last track_state. nullopt until the first one arrives.
+    std::optional<Millis> unanswered_since;      // when the first ping since the track was last heard went out
+};
+
+class Hub {
+public:
+    Hub(HubConfig config, ports::TrackLink& link, const ports::Clock& clock, ports::TokenFile& token,
+        ports::DiscoveryStore& discovery, ports::AuditLog& audit);
+
+    // One line from a track connection. A hello waits for the next tick().
+    void on_line(ConnId c, std::string_view line);
+    // The connection went away without the hub closing it. A registered track is lost.
+    void on_closed(ConnId c);
+    // Run after every turn of the I/O loop, and at least every 50 ms. Ends silent links, sends the
+    // pings that are due, then answers the hellos that arrived since the last tick. Answering after
+    // the turn's closes means a track that closed and reconnected in one turn is welcomed, not
+    // refused as a duplicate of itself.
+    void tick();
+
+    const std::vector<TrackEntry>& tracks() const noexcept { return tracks_; }
+    // The events for the loop since the last call, oldest first: an EvTrackLost for every link that ended.
+    std::vector<Event> take_events();
+
+private:
+    struct PendingHello { ConnId conn; Seq id; wire::Hello hello; };
+
+    void answer(const PendingHello& p);
+    bool binds_here(const wire::Hello& h);
+    void send(ConnId c, wire::ToTrack msg, std::optional<Seq> re = std::nullopt);
+    void refuse(ConnId c, wire::RejectCode code, std::string message, std::optional<Seq> re = std::nullopt);
+    std::vector<TrackEntry>::iterator lose(std::vector<TrackEntry>::iterator it, std::string_view why);
+
+    HubConfig config_;
+    ports::TrackLink& link_;
+    const ports::Clock& clock_;
+    ports::TokenFile& token_;
+    ports::DiscoveryStore& discovery_;
+    ports::AuditLog& audit_;
+
+    std::vector<TrackEntry> tracks_;
+    std::vector<PendingHello> hellos_;
+    std::vector<Event> events_;
+    Millis next_ping_{};
+    std::uint64_t next_seq_ = 1;
+    std::uint64_t ping_n_ = 0;
+};
+
+} // namespace sp::hub
