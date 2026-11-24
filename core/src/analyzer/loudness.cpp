@@ -112,11 +112,12 @@ std::vector<double> Loudness::short_term_lufs() const {
 
 } // namespace analyzer_detail
 
-Analyzer::Analyzer(double sample_rate) : loudness_(sample_rate) {}
+Analyzer::Analyzer(double sample_rate) : loudness_(sample_rate), stereo_(sample_rate) {}
 
 void Analyzer::push(const float* left, const float* right, std::size_t n) {
     loudness_.push(left, right, n);
     true_peak_.push(left, right, n);
+    stereo_.push(left, right, n);
 }
 
 Metrics Analyzer::metrics() const {
@@ -125,6 +126,9 @@ Metrics Analyzer::metrics() const {
     const double tp = 20.0 * std::log10(std::max(static_cast<double>(true_peak_.peak()), analyzer_detail::kTiny));
     m.true_peak_db = std::max(tp, analyzer_detail::kSilenceDb);
     if (const auto ms = loudness_.gated_ms()) m.crest_factor_db = tp - analyzer_detail::db10(*ms);
+    m.phase_correlation = stereo_.correlation();
+    m.stereo_width_db = stereo_.width_db();
+    m.balance_db = stereo_.balance_db();
     return m;
 }
 
