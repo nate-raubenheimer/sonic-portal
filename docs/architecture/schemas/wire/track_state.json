@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/track_state.json",
+  "title": "wire track_state",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "track_state"
+    },
+    "info": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "name_source": {
+          "enum": [
+            "none",
+            "host",
+            "user"
+          ]
+        },
+        "role": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Role"
+        },
+        "role_source": {
+          "enum": [
+            "none",
+            "host",
+            "user"
+          ]
+        },
+        "group": {
+          "type": "string"
+        },
+        "colour_argb": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "name_source",
+        "role",
+        "role_source",
+        "group"
+      ],
+      "additionalProperties": false
+    },
+    "user": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Params"
+    },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "committed": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/AgentOffsets"
+        },
+        "trial": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "trial_id": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "layer": {
+                  "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/AgentOffsets"
+                }
+              },
+              "required": [
+                "trial_id",
+                "layer"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "committed",
+        "trial",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "layer_rev": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Bumped by every agent-layer change: layer_set, Bake, Clear."
+    },
+    "user_rev": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Bumped by a user edit. Automation playback does not bump it."
+    },
+    "sample_rate": {
+      "type": "number"
+    },
+    "latency_samples": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "suspended": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "info",
+    "user",
+    "agent",
+    "layer_rev",
+    "user_rev",
+    "sample_rate",
+    "latency_samples",
+    "suspended"
+  ],
+  "additionalProperties": false
+}

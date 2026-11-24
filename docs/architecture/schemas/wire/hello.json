@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/hello.json",
+  "title": "wire hello",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "hello"
+    },
+    "proto": {
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "additionalProperties": false
+    },
+    "uid": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackUid"
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "parent_pid": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "format": {
+      "enum": [
+        "vst3",
+        "au",
+        "clap"
+      ]
+    },
+    "plugin_version": {
+      "type": "string"
+    },
+    "resume": {
+      "type": "object",
+      "properties": {
+        "bound_session": {
+          "anyOf": [
+            {
+              "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "layer_rev": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "trial": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "bound_session",
+        "layer_rev",
+        "trial"
+      ],
+      "additionalProperties": false
+    },
+    "token": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Per-install token from the 0600 token file next to the discovery directory."
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "proto",
+    "uid",
+    "pid",
+    "parent_pid",
+    "format",
+    "plugin_version",
+    "resume",
+    "token"
+  ],
+  "additionalProperties": false
+}

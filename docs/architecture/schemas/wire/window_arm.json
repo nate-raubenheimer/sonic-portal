@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/window_arm.json",
+  "title": "wire window_arm",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "window_arm"
+    },
+    "window": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "start_sample": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "length_samples": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "loops": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sample_rate": {
+      "type": "number"
+    },
+    "fft_n": {
+      "type": "integer"
+    },
+    "cell_n": {
+      "type": "integer"
+    },
+    "cell_hop": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "window",
+    "start_sample",
+    "length_samples",
+    "loops",
+    "sample_rate",
+    "fft_n",
+    "cell_n",
+    "cell_hop"
+  ],
+  "additionalProperties": false
+}

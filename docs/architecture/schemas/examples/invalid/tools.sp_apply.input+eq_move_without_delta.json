@@ -1,0 +1,18 @@
+{
+  "based_on": "snap_042",
+  "moves": [
+    {
+      "kind": "eq",
+      "track_id": "trk_7be204",
+      "band": 3
+    }
+  ],
+  "expect": [
+    {
+      "metric": "lufs",
+      "track_id": "trk_7be204",
+      "direction": "down"
+    }
+  ],
+  "reason": "An EQ move must carry at least one of gain_db, freq_oct, q_log2."
+}

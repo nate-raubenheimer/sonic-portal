@@ -1,0 +1,10 @@
+build/
+juce-patched/
+reaper-cfg/
+runs/
+runs-matrix.out
+clap-juce-extensions/
+build-config.log
+runs-auhost.out
+runs-au.out
+runs-auhost-mixed.out

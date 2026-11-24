@@ -1,0 +1,13 @@
+{
+  "status": "rejected",
+  "rejection": "stale_snapshot",
+  "moves": [],
+  "baseline_snapshot_id": "snap_042",
+  "phase": "ready",
+  "next_action": "call_measure",
+  "user_prompt": "Rhythm Guitar changed since snap_042. Measure again before the next move.",
+  "budget": {
+    "iterations_used": 0,
+    "iteration_cap": 4
+  }
+}

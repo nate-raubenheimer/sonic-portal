@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "id": 1,
+  "t": "hello",
+  "proto": {
+    "min": 1,
+    "max": 1
+  },
+  "uid": "0b9a6a3e-91a4-4e43-8f4b-a3f9c1d2e6aa",
+  "pid": 4925,
+  "parent_pid": 1,
+  "format": "vst3",
+  "plugin_version": "0.1.0",
+  "resume": {
+    "bound_session": "5c0e7d2e-3b8a-4f0b-9d41-2a6f1e8c7b10",
+    "layer_rev": 3,
+    "trial": null
+  }
+}
