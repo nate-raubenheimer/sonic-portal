@@ -1,6 +1,6 @@
 // bench-analyzer: analysis-thread CPU per second of 48 kHz stereo audio, pushed in random blocks of 15 to
 // 512 samples. Times the full Analyzer and each of its parts, interleaved, 5 runs each, as thread CPU time.
-// Exits 1 when the full Analyzer's median is above the limit (P18: 0.5% of one core).
+// Exits 1 when the full Analyzer's median is above the limit (P19: 1.2% of one core).
 #include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -20,7 +20,7 @@ namespace {
 constexpr double kRate = 48000.0;
 constexpr double kSeconds = 60.0;
 constexpr int kRuns = 5;
-constexpr double kLimitPercent = 0.5;
+constexpr double kLimitPercent = 1.2;
 
 double thread_cpu_seconds() {
 #ifdef _WIN32
@@ -90,6 +90,12 @@ int main() {
          }, {}},
         {"TruePeak", [](const Signal& sig, double& sink) {
              return run(sig, d::TruePeak{}, [](const d::TruePeak& t) { return static_cast<double>(t.peak()); }, sink);
+         }, {}},
+        {"Stereo", [](const Signal& sig, double& sink) {
+             return run(sig, d::Stereo(kRate), [](const d::Stereo& st) { return st.width_db() + st.balance_db(); }, sink);
+         }, {}},
+        {"Bands", [](const Signal& sig, double& sink) {
+             return run(sig, d::Bands(kRate), [](const d::Bands& b) { return b.tonal_db()[0]; }, sink);
          }, {}},
     };
     double sink = 0;
