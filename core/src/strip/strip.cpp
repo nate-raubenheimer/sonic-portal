@@ -19,8 +19,9 @@ StripProcessor::StripProcessor(std::uint32_t control_block) noexcept
     prepare(sample_rate_);
 }
 
-void StripProcessor::prepare(double sample_rate) noexcept {
+void StripProcessor::prepare(double sample_rate, InputLayout layout) noexcept {
     sample_rate_ = sample_rate;
+    layout_ = layout;
     reset(rt::RtParams{});
 }
 
@@ -41,13 +42,18 @@ void StripProcessor::reset(const rt::RtParams& params) noexcept {
     state_ = {};
 }
 
-std::array<double, 2> StripProcessor::pan_gains(double pan) noexcept {
-    const double angle = (pan + 1.0) * std::numbers::pi / 4.0;
-    return {std::numbers::sqrt2 * std::cos(angle), std::numbers::sqrt2 * std::sin(angle)};
+std::array<double, 2> StripProcessor::pan_gains(InputLayout layout, double pan) noexcept {
+    // Written as sines so the far side is exactly 0 at hard pan: cos(pi / 2) is 6e-17 in double.
+    if (layout == InputLayout::Mono) {
+        return {std::numbers::sqrt2 * std::sin((1.0 - pan) * std::numbers::pi / 4.0),
+                std::numbers::sqrt2 * std::sin((1.0 + pan) * std::numbers::pi / 4.0)};
+    }
+    const double far = std::sin((1.0 - std::abs(pan)) * std::numbers::pi / 2.0);
+    return pan < 0 ? std::array{1.0, far} : std::array{far, 1.0};
 }
 
-StripProcessor::Gains StripProcessor::gains_of(const rt::RtParams& p) noexcept {
-    const auto [pan_l, pan_r] = pan_gains(p.pan);
+StripProcessor::Gains StripProcessor::gains_of(const rt::RtParams& p) const noexcept {
+    const auto [pan_l, pan_r] = pan_gains(layout_, p.pan);
     return {p.level_gain, p.side_gain, pan_l, pan_r};
 }
 
@@ -162,6 +168,7 @@ void StripProcessor::process(const rt::RtParams& params, float* left, float* rig
     Coefs c = coef_;
     FilterState z = state_;
     Gains g = gains_;
+    const bool mono = layout_ == InputLayout::Mono;
 
     std::uint32_t i = 0;
     while (i < n) {
@@ -186,7 +193,8 @@ void StripProcessor::process(const rt::RtParams& params, float* left, float* rig
             }
 
             // Transposed direct form II, both channels together.
-            double l = left[i], r = right[i];
+            double l = left[i];
+            double r = mono ? l : right[i];
             for (int b = 0; b < kEqBands; ++b) {
                 const Biquad& q = c[b];
                 auto& zl = z[b][0];

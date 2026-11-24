@@ -1,5 +1,5 @@
 // StripProcessor against analytic references: the RBJ cookbook magnitude formula, the spike #5
-// width and balance formulas, exact ramp lengths, and a per-sample EQ ramp.
+// width and balance formulas, both pan laws, exact ramp lengths, and a per-sample EQ ramp.
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cmath>
@@ -146,25 +146,89 @@ TEST_CASE("a +3 dB side gain moves stereo_width_db by 3.00 dB") {
 	CHECK(std::abs(stereo_width_db(wide) - stereo_width_db(plain) - 3.0) <= 0.01);
 }
 
-TEST_CASE("pan at 30 degrees reads balance -4.77 dB, and centre pan is unity") {
-	// Same signal on both channels, so the spike's K-weighting cancels out of R minus L.
-	Stereo s(48000);
+TEST_CASE("mono input: constant-power pan, 30 degrees reads balance -4.77 dB, centre is unity") {
 	const Stereo src = noise(48000, 2, 0);
-	s.l = s.r = src.l;
-	RtParams p;
-	p.pan = float(30.0 / 45.0 - 1.0);
-	sp::StripProcessor strip;
-	strip.reset(p);
-	run(strip, p, s, 128);
-	const double balance_db = 10 * std::log10(energy(s.r) / energy(s.l));
+	auto render = [&](double pan) {
+		Stereo s = src;
+		std::fill(s.r.begin(), s.r.end(), 0.9f);  // a mono strip must ignore this
+		RtParams p;
+		p.pan = float(pan);
+		sp::StripProcessor strip;
+		strip.prepare(48000, sp::InputLayout::Mono);
+		strip.reset(p);
+		run(strip, p, s, 128);
+		return s;
+	};
+	const double in = energy(src.l);
+
+	// Spike #5: 30 degrees from hard left. Both outputs carry the same signal, so the spike's
+	// K-weighting cancels out of R minus L.
+	const Stereo at30 = render(30.0 / 45.0 - 1.0);
+	const double balance_db = 10 * std::log10(energy(at30.r) / energy(at30.l));
 	CHECK(std::abs(balance_db - 20 * std::log10(std::tan(std::numbers::pi / 6))) <= 0.01);
 	CHECK(std::abs(balance_db - -4.77) <= 0.01);
+	CHECK(std::abs((energy(at30.l) + energy(at30.r)) / in - 2.0) < 1e-5);
 
-	const auto centre = sp::StripProcessor::pan_gains(0);
-	CHECK(std::abs(centre[0] - 1) < 1e-12);
-	CHECK(std::abs(centre[1] - 1) < 1e-12);
-	const auto hard_left = sp::StripProcessor::pan_gains(-1);
-	CHECK(std::abs(hard_left[1]) < 1e-12);
+	const Stereo centre = render(0);
+	for (std::size_t i = 0; i < src.l.size(); ++i) {
+		CHECK(std::abs(centre.l[i] - src.l[i]) <= 1e-7f);
+		CHECK(std::abs(centre.r[i] - src.l[i]) <= 1e-7f);
+	}
+	const Stereo right = render(1);
+	CHECK(energy(right.l) == 0.0);
+	CHECK(std::abs(energy(right.r) / in - 2.0) < 1e-5);
+}
+
+TEST_CASE("stereo input: balance attenuates only the far channel, by cos(|pan| * pi / 2)") {
+	const Stereo src = noise(24000, 7, 0.5);
+	for (double pan : {-1.0, -0.6, -1.0 / 3, 0.0, 0.25, 0.7, 1.0}) {
+		CAPTURE(pan);
+		Stereo s = src;
+		RtParams p;
+		p.pan = float(pan);
+		sp::StripProcessor strip;
+		strip.reset(p);
+		run(strip, p, s, 128);
+		const double far = std::cos(std::abs(double(p.pan)) * std::numbers::pi / 2);
+		const double gl = pan < 0 ? 1.0 : far, gr = pan < 0 ? far : 1.0;
+		for (std::size_t i = 0; i < src.l.size(); ++i) {
+			REQUIRE(std::abs(s.l[i] - gl * src.l[i]) <= 1e-7);
+			REQUIRE(std::abs(s.r[i] - gr * src.r[i]) <= 1e-7);
+		}
+		if (pan == -1.0) CHECK(energy(s.r) == 0.0);
+		if (pan == 1.0) CHECK(energy(s.l) == 0.0);
+	}
+}
+
+TEST_CASE("stereo input: no channel gain exceeds 1.0 anywhere in the pan range") {
+	for (int i = 0; i <= 4000; ++i) {
+		const double pan = -1.0 + i / 2000.0;
+		const auto g = sp::StripProcessor::pan_gains(sp::InputLayout::Stereo, pan);
+		CAPTURE(pan);
+		REQUIRE(g[0] <= 1.0);
+		REQUIRE(g[1] <= 1.0);
+	}
+	// The same through process(): DC 1.0 on both channels while pan ramps hard left to hard right
+	// and back.
+	sp::StripProcessor strip;
+	RtParams p;
+	p.pan = -1;
+	p.ramp_samples = 24000;
+	strip.reset(p);
+	float lo = 1.0f;
+	for (float target : {1.0f, -1.0f}) {
+		p.pan = target;
+		Stereo dc(24000);
+		std::fill(dc.l.begin(), dc.l.end(), 1.0f);
+		dc.r = dc.l;
+		run(strip, p, dc, 100);
+		for (std::size_t i = 0; i < dc.l.size(); ++i) {
+			REQUIRE(dc.l[i] <= 1.0f);
+			REQUIRE(dc.r[i] <= 1.0f);
+			lo = std::min({lo, dc.l[i], dc.r[i]});
+		}
+	}
+	CHECK(lo == 0.0f);  // the sweep really reached hard pan
 }
 
 TEST_CASE("a level ramp reaches its target in exactly ramp_samples") {
@@ -284,23 +348,28 @@ TEST_CASE("output does not depend on how the host splits blocks") {
 	b.eq = {{{90, 4, 1}, {350, -3, 2}, {1500, 5, 0.5f}, {4200, -2, 3}, {11000, 6, 0.71f}}};
 	const Stereo in = noise(16384, 4, 0.5);
 
-	Stereo fixed = in;
-	sp::StripProcessor x;
-	x.reset(a);
-	run(x, b, fixed, 64);
+	for (auto layout : {sp::InputLayout::Stereo, sp::InputLayout::Mono}) {
+		CAPTURE(int(layout));
+		Stereo fixed = in;
+		sp::StripProcessor x;
+		x.prepare(48000, layout);
+		x.reset(a);
+		run(x, b, fixed, 64);
 
-	Stereo random = in;
-	sp::StripProcessor y;
-	y.reset(a);
-	std::mt19937 rng(5);
-	std::uniform_int_distribution<std::uint32_t> size(1, 512);
-	for (std::size_t i = 0; i < in.l.size();) {
-		const auto n = std::uint32_t(std::min<std::size_t>(size(rng), in.l.size() - i));
-		y.process(b, random.l.data() + i, random.r.data() + i, n);
-		i += n;
+		Stereo random = in;
+		sp::StripProcessor y;
+		y.prepare(48000, layout);
+		y.reset(a);
+		std::mt19937 rng(5);
+		std::uniform_int_distribution<std::uint32_t> size(1, 512);
+		for (std::size_t i = 0; i < in.l.size();) {
+			const auto n = std::uint32_t(std::min<std::size_t>(size(rng), in.l.size() - i));
+			y.process(b, random.l.data() + i, random.r.data() + i, n);
+			i += n;
+		}
+		CHECK(random.l == fixed.l);
+		CHECK(random.r == fixed.r);
 	}
-	CHECK(random.l == fixed.l);
-	CHECK(random.r == fixed.r);
 }
 
 TEST_CASE("neutral parameters pass audio through") {
