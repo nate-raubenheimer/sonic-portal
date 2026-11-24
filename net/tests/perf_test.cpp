@@ -17,6 +17,7 @@
 #endif
 
 using namespace sp::net;
+using sp::net::test::bind_test_listener;
 using sp::net::test::pump;
 using sp::net::test::Recorder;
 
@@ -47,15 +48,16 @@ TEST_CASE("The loop receives 32 concurrent 45 kB lines in under 20 ms of CPU and
 	for (int run = 0; run < 5; ++run) {
 		Recorder hub;
 		PollLoop loop(hub);
-		auto l = Listener::bind_first_free();
+		auto l = bind_test_listener();
 		REQUIRE(l);
+		const int port = l->port();
 		loop.listen(std::move(*l));
 
 		std::atomic<bool> received{false};
 		std::thread tracks([&] {
 			Recorder client;
 			PollLoop out(client);
-			for (std::size_t i = 0; i < kTracks; ++i) out.send_line(out.connect(47900), window_result);
+			for (std::size_t i = 0; i < kTracks; ++i) out.send_line(out.connect(port), window_result);
 			while (!received) out.run_once(sp::Millis{5});
 		});
 		double start = thread_cpu_ms();
