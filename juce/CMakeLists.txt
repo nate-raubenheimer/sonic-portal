@@ -58,7 +58,7 @@ endfunction()
 sp_add_plugin(SPTrack track
 	NAME "SP Track"
 	CODE Trck
-	ID dev.sonicportal.track
+	ID io.github.nate-raubenheimer.sonic-portal.track
 	VST3_CATEGORIES Fx Tools
 	CLAP_FEATURES audio-effect mixing)
 
@@ -67,6 +67,6 @@ sp_add_plugin(SPTrack track
 sp_add_plugin(SPMaster master
 	NAME "SP Master"
 	CODE Mstr
-	ID dev.sonicportal.master
+	ID io.github.nate-raubenheimer.sonic-portal.master
 	VST3_CATEGORIES Fx Analyzer
 	CLAP_FEATURES audio-effect analyzer)
