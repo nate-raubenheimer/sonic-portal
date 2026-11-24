@@ -1,4 +1,4 @@
-// Shared by stereo_test.cpp and bands_test.cpp: test signals, pushing them in random blocks, and the loop over
+// Shared by the stereo, bands, cells and window tests: test signals, pushing them in random blocks, and the loop over
 // one section of the golden fixtures. The fixture format is in tools/dsp-oracle/export_golden.py.
 #pragma once
 #include <algorithm>
@@ -50,7 +50,8 @@ using nlohmann::json;
 
 // One measurement's value: a number, a list of numbers, or nullopt where the oracle wrote null.
 using Value = std::vector<std::optional<double>>;
-using Measure = std::function<Value(const sp::Analyzer&, const json& measurement)>;
+// Measures one signal file as `measurement` describes, span included.
+using Measure = std::function<Value(const Stereo& signal, const json& measurement)>;
 
 inline Value value(const json& v) {
     Value out;
@@ -75,8 +76,8 @@ inline Stereo load(const std::filesystem::path& dir, const json& ref, double rat
     return s;
 }
 
-// Checks every entry of `section` the way export_golden.py's holds() does, for the kinds each and delta: each
-// checked quantity is within [lo, hi] of the reference, and every C++ value is within 0.01 of the oracle's.
+// Checks every entry of `section` the way export_golden.py's holds() does, for the kinds each, delta and spread:
+// each checked quantity is within [lo, hi] of the reference, and every C++ value is within 0.01 of the oracle's.
 // Prints one line per entry and returns the number of entries.
 inline int check_section(const std::string& section, const Measure& measure) {
     const std::filesystem::path dir = SP_GOLDEN_DIR;
@@ -89,10 +90,15 @@ inline int check_section(const std::string& section, const Measure& measure) {
         INFO(id);
         double worst_oracle = 0, worst_ref = 0;
         std::vector<Value> got;
+        std::string loaded;
+        Stereo signal;
         for (const json& m : e["measurements"]) {
             REQUIRE(m["signals"].size() == 1);
-            REQUIRE(m["span"].is_null());
-            got.push_back(measure(analyze(load(dir, m["signals"][0], m["fs"])), m));
+            if (m["signals"][0]["file"] != loaded) {
+                signal = load(dir, m["signals"][0], m["fs"]);
+                loaded = m["signals"][0]["file"];
+            }
+            got.push_back(measure(signal, m));
             const Value oracle = value(m["oracle"]);
             REQUIRE(got.back().size() == oracle.size());
             for (std::size_t k = 0; k < oracle.size(); ++k) {
@@ -107,8 +113,7 @@ inline int check_section(const std::string& section, const Measure& measure) {
         std::vector<Value> quantities;
         if (check["kind"] == "each") {
             quantities = got;
-        } else {
-            REQUIRE(check["kind"] == "delta");
+        } else if (check["kind"] == "delta") {
             for (const json& pair : check["pairs"]) {
                 const Value& a = got.at(pair[0].get<std::size_t>());
                 const Value& b = got.at(pair[1].get<std::size_t>());
@@ -117,8 +122,22 @@ inline int check_section(const std::string& section, const Measure& measure) {
                 for (std::size_t k = 0; k < a.size(); ++k) d.push_back(*b[k] - *a[k]);
                 quantities.push_back(d);
             }
+        } else {
+            REQUIRE(check["kind"] == "spread");
+            Value lo(got[0].size(), 1e300), hi(got[0].size(), -1e300);
+            for (const Value& v : got) {
+                REQUIRE(v.size() == lo.size());
+                for (std::size_t k = 0; k < v.size(); ++k) {
+                    lo[k] = std::min(*lo[k], *v[k]);
+                    hi[k] = std::max(*hi[k], *v[k]);
+                }
+            }
+            Value d;
+            for (std::size_t k = 0; k < lo.size(); ++k) d.push_back(*hi[k] - *lo[k]);
+            quantities.push_back(d);
         }
-        REQUIRE(!check.contains("elements"));
+        std::vector<std::size_t> elements;
+        if (check.contains("elements")) elements = check["elements"].get<std::vector<std::size_t>>();
         REQUIRE(quantities.size() == check["reference"].size());
         const double lo = check["lo"], hi = check["hi"];
         for (std::size_t i = 0; i < quantities.size(); ++i) {
@@ -126,6 +145,7 @@ inline int check_section(const std::string& section, const Measure& measure) {
             if (ref.size() == 1) ref.resize(quantities[i].size(), ref[0]);
             REQUIRE(ref.size() == quantities[i].size());
             for (std::size_t k = 0; k < ref.size(); ++k) {
+                if (!elements.empty() && std::find(elements.begin(), elements.end(), k) == elements.end()) continue;
                 REQUIRE(quantities[i][k].has_value() == ref[k].has_value());
                 if (!ref[k]) continue;
                 const double diff = *quantities[i][k] - *ref[k];
