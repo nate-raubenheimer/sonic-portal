@@ -4,6 +4,7 @@
 #include "test_support.h"
 
 using namespace sp::net;
+using sp::net::test::bind_test_listener;
 using sp::net::test::pump;
 using sp::net::test::RawClient;
 using sp::net::test::Recorder;
@@ -88,13 +89,14 @@ TEST_CASE("The first byte routes a connection: '{' to NDJSON, an uppercase lette
 	Recorder handler;
 	handler.answer = true;
 	PollLoop loop(handler);
-	auto l = Listener::bind_first_free();
+	auto l = bind_test_listener();
 	REQUIRE(l);
+	const int port = l->port();
 	loop.listen(std::move(*l));
 
-	RawClient ndjson(47900);
-	RawClient http(47900);
-	RawClient other(47900);
+	RawClient ndjson(port);
+	RawClient http(port);
+	RawClient other(port);
 	REQUIRE(ndjson.write(loop, "{\"t\":\"hello\"}\n"));
 	REQUIRE(http.write(loop, post("{\"id\":1}")));
 	REQUIRE(other.write(loop, "hello\n"));
@@ -119,12 +121,13 @@ TEST_CASE("Refused and unauthorized requests never reach the handler") {
 	handler.answer = true;
 	handler.allow = false;
 	PollLoop loop(handler);
-	auto l = Listener::bind_first_free();
+	auto l = bind_test_listener();
 	REQUIRE(l);
+	const int port = l->port();
 	loop.listen(std::move(*l));
 
 	auto send = [&](const std::string& bytes) {
-		RawClient c(47900);
+		RawClient c(port);
 		REQUIRE(c.write(loop, bytes));
 		return c.read_to_eof(loop);
 	};
@@ -139,11 +142,12 @@ TEST_CASE("Refused and unauthorized requests never reach the handler") {
 TEST_CASE("A request answered later gets its response, and a client that leaves first raises on_closed") {
 	Recorder handler;
 	PollLoop loop(handler);
-	auto l = Listener::bind_first_free();
+	auto l = bind_test_listener();
 	REQUIRE(l);
+	const int port = l->port();
 	loop.listen(std::move(*l));
 
-	RawClient waits(47900);
+	RawClient waits(port);
 	REQUIRE(waits.write(loop, post("{\"id\":1}")));
 	REQUIRE(pump(loop, [&] { return handler.requests.size() == 1; }));
 	loop.run_once(sp::Millis{20});
@@ -152,7 +156,7 @@ TEST_CASE("A request answered later gets its response, and a client that leaves 
 	CHECK(waits.read_to_eof(loop).ends_with("{\"late\":true}"));
 
 	{
-		RawClient leaves(47900);
+		RawClient leaves(port);
 		REQUIRE(leaves.write(loop, post("{\"id\":2}")));
 		REQUIRE(pump(loop, [&] { return handler.requests.size() == 2; }));
 	}

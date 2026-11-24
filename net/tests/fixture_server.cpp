@@ -1,10 +1,12 @@
-// sp-net-fixture: listens on the first free port in 47900..47909, prints "listening <port>", echoes each
-// NDJSON line back, and answers each HTTP POST that passes the transport's checks with 200 and its body.
-// Runs until killed. tests/live.sh drives it with curl and nc.
+// sp-net-fixture: listens on the first free port in the tests' port block (test_ports.h), prints
+// "listening <port>", echoes each NDJSON line back, and answers each HTTP POST that passes the
+// transport's checks with 200 and its body. Runs until killed. tests/live.sh drives it with curl and nc.
 #include <cstdio>
 #include "sp/net/poll_loop.h"
+#include "test_ports.h"
 
 using namespace sp::net;
+using namespace sp::net::test;
 
 struct Echo : Handler {
 	void on_line(PollLoop& loop, sp::ConnId c, std::string_view line) override { loop.send_line(c, line); }
@@ -15,9 +17,9 @@ struct Echo : Handler {
 };
 
 int main() {
-	auto listener = Listener::bind_first_free();
+	auto listener = bind_test_listener();
 	if (!listener) {
-		std::fprintf(stderr, "no free port in %d..%d\n", kFirstPort, kLastPort);
+		std::fprintf(stderr, "no free port in %d..%d\n", first_test_port(), last_test_port());
 		return 1;
 	}
 	std::printf("listening %d\n", listener->port());

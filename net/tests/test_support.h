@@ -9,6 +9,7 @@
 #include <vector>
 #include "socket.h"
 #include "sp/net/poll_loop.h"
+#include "test_ports.h"
 
 namespace sp::net::test {
 
