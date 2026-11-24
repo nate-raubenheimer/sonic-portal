@@ -72,10 +72,54 @@ jobs:
 
       - name: Configure
         id: configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=OFF
       - name: Build
         run: cmake --build build --config Release
       # Runs after a failed build too, so the boundary and header checks still report.
       - name: Test
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
         run: ctest --test-dir build -C Release -V ${{ matrix.ctest-args }}
+
+  # Builds SP Track and SP Master as VST3, AU and CLAP, installs them into the runner's user plug-in
+  # folders (SP_INSTALL_PLUGINS), and validates the VST3s with pluginval and the AUs with auval.
+  plugins-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      PLUGINVAL_URL: https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+      PLUGINVAL_SHA256: 3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read runner image version
+        id: image
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: build/_deps
+          key: plugin-deps-macos-15-${{ steps.image.outputs.version }}-${{ hashFiles('cmake/deps.cmake', 'cmake/juce.cmake') }}
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=ON
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Install pluginval 1.0.4
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/pluginval.zip" "$PLUGINVAL_URL"
+          echo "$PLUGINVAL_SHA256  $RUNNER_TEMP/pluginval.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/pluginval.zip" -d "$RUNNER_TEMP"
+      - name: pluginval, strictness 5
+        run: |
+          for name in "SP Track" "SP Master"; do
+            "$RUNNER_TEMP/pluginval.app/Contents/MacOS/pluginval" --strictness-level 5 --skip-gui-tests \
+              --validate "$HOME/Library/Audio/Plug-Ins/VST3/$name.vst3"
+          done
+      - name: auval
+        run: |
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          for code in Trck Mstr; do
+            auval -v aufx "$code" Sonp | tee "$RUNNER_TEMP/auval-$code.txt"
+            grep -q "AU VALIDATION SUCCEEDED" "$RUNNER_TEMP/auval-$code.txt"
+          done
