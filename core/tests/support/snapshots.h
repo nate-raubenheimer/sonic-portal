@@ -26,8 +26,10 @@ inline TrackUid track_uid(std::size_t index) {
     return uid;
 }
 
-// One track as a test wants to see it in a snapshot.
+// One track as a test wants to see it in a snapshot. Construct with the id, then set what the test needs.
+// A constructor instead of designated initializers, because GCC's -Wextra rejects any omitted member.
 struct FixtureTrack {
+    explicit FixtureTrack(std::string track_id) : id(std::move(track_id)) {}
     std::string id;                    // "trk_" + 6 lowercase hex
     Metrics m{};
     std::uint32_t user_rev = 0;
