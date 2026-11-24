@@ -1,0 +1,11 @@
+{
+  "status": "committed",
+  "phase": "ready",
+  "next_action": "propose_move",
+  "checkpoint_id": 1,
+  "baseline_snapshot_id": "snap_043",
+  "budget": {
+    "iterations_used": 1,
+    "iteration_cap": 4
+  }
+}

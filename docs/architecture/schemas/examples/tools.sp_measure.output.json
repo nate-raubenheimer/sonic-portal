@@ -1,0 +1,138 @@
+{
+  "phase": "ready",
+  "next_action": "propose_move",
+  "progress": {
+    "fraction": 1.0,
+    "tracks_reported": 2,
+    "tracks_expected": 2
+  },
+  "snapshot": {
+    "snapshot_id": "snap_042",
+    "window": {
+      "loops": 1,
+      "seconds": 8.0,
+      "samples": 384000,
+      "sample_rate": 48000,
+      "start_sample": 768000,
+      "settled": true
+    },
+    "measurement_point": "insert_pre_daw_fader",
+    "master": {
+      "lufs": -13.8,
+      "true_peak_db": -1.2,
+      "crest_factor_db": 8.7,
+      "phase_correlation": 0.78,
+      "stereo_width_db": -5.4,
+      "balance_db": 0.0,
+      "bands_db": {
+        "sub_20_60": -18.4,
+        "bass_60_250": -12.1,
+        "low_mid_250_500": -10.5,
+        "mid_500_2k": -14.2,
+        "upper_mid_2k_4k": -13.9,
+        "presence_4k_8k": -16.8,
+        "air_8k_20k": -22.5
+      },
+      "tonal_db": {
+        "sub_20_60": -8.3,
+        "bass_60_250": -2,
+        "low_mid_250_500": 0,
+        "mid_500_2k": -3.7,
+        "upper_mid_2k_4k": -3.4,
+        "presence_4k_8k": -6.3,
+        "air_8k_20k": -12
+      }
+    },
+    "tracks": [
+      {
+        "track_id": "trk_a3f9c1",
+        "name": "Lead Vocal",
+        "role": "track",
+        "group": "Vocals",
+        "metrics": {
+          "lufs": -16.2,
+          "true_peak_db": -4.1,
+          "crest_factor_db": 9.4,
+          "phase_correlation": 0.91,
+          "stereo_width_db": -8.2,
+          "balance_db": 0.1,
+          "bands_db": {
+            "sub_20_60": -60,
+            "bass_60_250": -28,
+            "low_mid_250_500": -19.5,
+            "mid_500_2k": -14,
+            "upper_mid_2k_4k": -11.2,
+            "presence_4k_8k": -15.4,
+            "air_8k_20k": -21
+          },
+          "tonal_db": {
+            "sub_20_60": -48.8,
+            "bass_60_250": -16.8,
+            "low_mid_250_500": -8.3,
+            "mid_500_2k": -2.8,
+            "upper_mid_2k_4k": 0,
+            "presence_4k_8k": -4.2,
+            "air_8k_20k": -9.8
+          }
+        }
+      },
+      {
+        "track_id": "trk_7be204",
+        "name": "Rhythm Guitar",
+        "role": "track",
+        "group": "Guitars",
+        "metrics": {
+          "lufs": -17.5,
+          "true_peak_db": -5.9,
+          "crest_factor_db": 6.1,
+          "phase_correlation": 0.62,
+          "stereo_width_db": -3.1,
+          "balance_db": -0.4,
+          "bands_db": {
+            "sub_20_60": -55,
+            "bass_60_250": -19,
+            "low_mid_250_500": -14.2,
+            "mid_500_2k": -15.1,
+            "upper_mid_2k_4k": -11.8,
+            "presence_4k_8k": -24,
+            "air_8k_20k": -38
+          },
+          "tonal_db": {
+            "sub_20_60": -43.2,
+            "bass_60_250": -7.2,
+            "low_mid_250_500": -2.4,
+            "mid_500_2k": -3.3,
+            "upper_mid_2k_4k": 0,
+            "presence_4k_8k": -12.2,
+            "air_8k_20k": -26.2
+          }
+        }
+      }
+    ],
+    "masking_alerts": [
+      {
+        "band": "upper_mid_2k_4k",
+        "tracks": [
+          "trk_a3f9c1",
+          "trk_7be204"
+        ],
+        "overlap_db": -0.3,
+        "level_diff_db": 0.6,
+        "severity": "high"
+      }
+    ],
+    "mix_check": {
+      "status": "ok",
+      "worst_abs_db": 0.7,
+      "diff_db": {
+        "sub_20_60": 0.1,
+        "bass_60_250": 0.4,
+        "low_mid_250_500": -0.2,
+        "mid_500_2k": 0.3,
+        "upper_mid_2k_4k": 0.7,
+        "presence_4k_8k": -0.5,
+        "air_8k_20k": 0.2
+      }
+    }
+  }
+}

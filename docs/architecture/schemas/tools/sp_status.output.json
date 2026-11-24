@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/tools/sp_status.output.json",
+  "title": "sp_status output",
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SessionId"
+    },
+    "project_label": {
+      "type": "string"
+    },
+    "phase": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Phase"
+    },
+    "next_action": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/NextAction"
+    },
+    "user_prompt": {
+      "type": "string",
+      "description": "Say this to the human. Present when a human action is needed."
+    },
+    "transport": {
+      "type": "object",
+      "properties": {
+        "playing": {
+          "type": "boolean"
+        },
+        "looping": {
+          "type": "boolean"
+        },
+        "loop_known": {
+          "type": "boolean"
+        },
+        "loop_start_bar": {
+          "type": "number"
+        },
+        "loop_end_bar": {
+          "type": "number"
+        },
+        "tempo_bpm": {
+          "type": "number"
+        },
+        "time_signature": {
+          "type": "string",
+          "pattern": "^[0-9]+/[0-9]+$"
+        }
+      },
+      "required": [
+        "playing",
+        "looping",
+        "loop_known",
+        "tempo_bpm",
+        "time_signature"
+      ],
+      "additionalProperties": false
+    },
+    "budget": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Budget"
+    },
+    "deadband_db": {
+      "type": "number"
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "level_db": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
+        },
+        "pan": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
+        },
+        "width_db": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
+        },
+        "eq_gain_db": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
+        },
+        "eq_freq_oct": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
+        },
+        "eq_q_log2": {
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
+        }
+      },
+      "required": [
+        "level_db",
+        "pan",
+        "width_db",
+        "eq_gain_db",
+        "eq_freq_oct",
+        "eq_q_log2"
+      ],
+      "additionalProperties": false
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "track_id": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrackId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Role"
+          },
+          "group": {
+            "type": "string"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "agent_enabled": {
+            "type": "boolean"
+          },
+          "user": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Params"
+          },
+          "agent": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/AgentOffsets"
+          },
+          "effective": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Params"
+          },
+          "reach": {
+            "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Reach"
+          }
+        },
+        "required": [
+          "track_id",
+          "name",
+          "role",
+          "group",
+          "connected",
+          "agent_enabled",
+          "user",
+          "agent",
+          "effective",
+          "reach"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Warning"
+      }
+    },
+    "baseline_snapshot_id": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/SnapshotId",
+      "description": "Name this as based_on in the next sp_apply."
+    },
+    "trial": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrialStatus"
+    }
+  },
+  "required": [
+    "session_id",
+    "project_label",
+    "phase",
+    "next_action",
+    "transport",
+    "budget",
+    "deadband_db",
+    "limits",
+    "tracks",
+    "warnings"
+  ],
+  "additionalProperties": false
+}

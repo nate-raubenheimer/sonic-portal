@@ -1,0 +1,102 @@
+{
+  "v": 1,
+  "id": 2,
+  "t": "track_state",
+  "info": {
+    "name": "Lead Vocal",
+    "name_source": "host",
+    "role": "track",
+    "role_source": "host",
+    "group": "Vocals",
+    "colour_argb": 4294901760
+  },
+  "user": {
+    "level_db": -3.0,
+    "pan": 0.0,
+    "width_db": 0.0,
+    "eq": [
+      {
+        "band": 1,
+        "kind": "low_shelf",
+        "freq_hz": 120,
+        "gain_db": 0,
+        "q": 0.71
+      },
+      {
+        "band": 2,
+        "kind": "bell",
+        "freq_hz": 400,
+        "gain_db": 0,
+        "q": 1.0
+      },
+      {
+        "band": 3,
+        "kind": "bell",
+        "freq_hz": 3000.0,
+        "gain_db": 0.0,
+        "q": 1.0
+      },
+      {
+        "band": 4,
+        "kind": "bell",
+        "freq_hz": 6000,
+        "gain_db": 0,
+        "q": 1.0
+      },
+      {
+        "band": 5,
+        "kind": "high_shelf",
+        "freq_hz": 10000,
+        "gain_db": 0,
+        "q": 0.71
+      }
+    ]
+  },
+  "agent": {
+    "committed": {
+      "level_db": 0,
+      "pan": 0,
+      "width_db": 0,
+      "eq": [
+        {
+          "band": 1,
+          "gain_db": 0,
+          "freq_oct": 0,
+          "q_log2": 0
+        },
+        {
+          "band": 2,
+          "gain_db": 0,
+          "freq_oct": 0,
+          "q_log2": 0
+        },
+        {
+          "band": 3,
+          "gain_db": 0,
+          "freq_oct": 0,
+          "q_log2": 0
+        },
+        {
+          "band": 4,
+          "gain_db": 0,
+          "freq_oct": 0,
+          "q_log2": 0
+        },
+        {
+          "band": 5,
+          "gain_db": 0,
+          "freq_oct": 0,
+          "q_log2": 0
+        }
+      ],
+      "makeup_db": 0
+    },
+    "trial": null,
+    "enabled": true
+  },
+  "layer_rev": 3,
+  "user_rev": 12,
+  "sample_rate": 48000,
+  "latency_samples": 0,
+  "suspended": false
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/tools/sp_resolve.input.json",
+  "title": "sp_resolve input",
+  "type": "object",
+  "properties": {
+    "action": {
+      "enum": [
+        "commit",
+        "rollback",
+        "revert_all"
+      ]
+    },
+    "trial_id": {
+      "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/TrialId"
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "action": {
+        "enum": [
+          "commit",
+          "rollback"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "trial_id"
+    ]
+  },
+  "description": "commit or rollback a trial whose verdict is neutral (the only verdict that waits), or revert_all to the committed layers at the start of the pass."
+}

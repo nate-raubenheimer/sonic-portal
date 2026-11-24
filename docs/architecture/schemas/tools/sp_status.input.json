@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/tools/sp_status.input.json",
+  "title": "sp_status input",
+  "description": "No arguments.",
+  "type": "object",
+  "properties": {},
+  "required": [],
+  "additionalProperties": false
+}

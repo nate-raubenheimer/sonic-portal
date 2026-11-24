@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/wire/window_abort.json",
+  "title": "wire window_abort",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "re": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t": {
+      "const": "window_abort"
+    },
+    "window": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reason": {
+      "enum": [
+        "transport_stopped",
+        "transport_jumped",
+        "host_suspended",
+        "overrun",
+        "sample_rate_changed",
+        "missed"
+      ]
+    }
+  },
+  "required": [
+    "v",
+    "id",
+    "t",
+    "window",
+    "reason"
+  ],
+  "additionalProperties": false
+}

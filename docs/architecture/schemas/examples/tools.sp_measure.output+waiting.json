@@ -1,0 +1,5 @@
+{
+  "phase": "waiting_for_playback",
+  "next_action": "ask_user_to_play_loop",
+  "user_prompt": "Set a loop on the section to balance and press play."
+}

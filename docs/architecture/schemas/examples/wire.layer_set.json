@@ -1,0 +1,47 @@
+{
+  "v": 1,
+  "id": 7,
+  "t": "layer_set",
+  "trial": 1,
+  "op": "trial",
+  "layer": {
+    "level_db": 0,
+    "pan": 0,
+    "width_db": 0,
+    "eq": [
+      {
+        "band": 1,
+        "gain_db": 0,
+        "freq_oct": 0,
+        "q_log2": 0
+      },
+      {
+        "band": 2,
+        "gain_db": 0,
+        "freq_oct": 0,
+        "q_log2": 0
+      },
+      {
+        "band": 3,
+        "gain_db": -3.0,
+        "freq_oct": 0,
+        "q_log2": 0
+      },
+      {
+        "band": 4,
+        "gain_db": 0,
+        "freq_oct": 0,
+        "q_log2": 0
+      },
+      {
+        "band": 5,
+        "gain_db": 0,
+        "freq_oct": 0,
+        "q_log2": 0
+      }
+    ],
+    "makeup_db": 0.4
+  },
+  "ramp_ms": 50,
+  "layer_rev": 4
+}

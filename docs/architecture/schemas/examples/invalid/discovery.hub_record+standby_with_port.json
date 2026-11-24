@@ -1,0 +1,11 @@
+{
+  "session": "5c0e7d2e-3b8a-4f0b-9d41-2a6f1e8c7b10",
+  "label": "Chorus pass",
+  "instance": "5310-ma1",
+  "pid": 5310,
+  "standby": true,
+  "started_unix_ms": 1795469100000,
+  "version": "0.1.0",
+  "port": 47901,
+  "mcp_url": "http://127.0.0.1:47901/mcp"
+}

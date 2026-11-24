@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonic-portal.dev/schemas/snapshot.json",
+  "title": "Snapshot",
+  "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Snapshot"
+}
