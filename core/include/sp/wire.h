@@ -58,12 +58,10 @@ struct LayerAck {
     std::optional<std::string> error;             // e.g. "layer_outside_limits"
     std::uint32_t layer_rev = 0;
 };
-struct WindowResult {
+struct WindowResult {                             // the hub knows the track from the connection, so it is not sent
     WindowId window{};
-    TrackUid track{};
     Metrics metrics{};
-    std::size_t frames = 0;
-    std::string cells_f32le_b64;                 // frames * kCells float32, little endian, base64
+    CellMatrix cells;                            // on the wire: "frames" and "cells_f32le_b64" (float32 LE, base64)
     bool silent = false;
 };
 enum class AbortReason : std::uint8_t { TransportStopped, TransportJumped, HostSuspended, Overrun, SampleRateChanged, Missed };
@@ -104,8 +102,9 @@ using ToHub   = std::variant<Hello, TrackState, LayerAck, WindowResult, WindowAb
 using ToTrack = std::variant<Welcome, Reject, LayerSet, WindowArm, WindowCancel, AgentEnable, Bye, Heartbeat>;
 
 // One line on the wire: {"v":1,"id":n,"re":m?,"t":"...", ...}. `id` is the sender's counter, `re` answers a request id.
+// `v` is always kProtocolMajor, so it is not stored. A heartbeat never carries `re`.
 // A line with an unknown `t` is ignored and logged. Only a Hello with an unsupported version gets a Reject.
 template <class Msg>
-struct Envelope { int v = kProtocolMajor; Seq id{}; std::optional<Seq> re; Msg body; };
+struct Envelope { Seq id{}; std::optional<Seq> re; Msg body; };
 
 } // namespace sp::wire
