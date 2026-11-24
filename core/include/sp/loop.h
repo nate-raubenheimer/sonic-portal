@@ -154,7 +154,7 @@ struct LoopConfig {
     std::int32_t fallback_bars = 4;        // used only when the host gives no loop
     Millis ramp{50};                       // track parameter ramp
     Millis ack_timeout{1500};
-    std::int64_t settle_margin_samples = 48000;  // window starts this far after the move, covers message jitter
+    Millis settle_margin{1000};            // of audio. A window starts this far after now, covering message jitter.
 };
 
 using CallId = IntId<struct CallTag>;     // a parked MCP request (long-poll)
@@ -214,7 +214,8 @@ Transition step(LoopModel model, const Event& ev, const LoopConfig& cfg);
 VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& limits);
 
 // Chooses the window for a baseline or verify measurement. Pure: whole loops, grid aligned,
-// start = now + margin, wrapped into the loop range and rounded up to the cell hop.
+// start = now + settle_margin, moved into the loop range and rounded up to the cell hop.
+// With no loop range, one loop is fallback_bars at the transport's tempo and time signature.
 // Returns nullopt only when the transport is stopped.
 std::optional<WindowSpec> plan_window(const TransportView& t, const LoopConfig& cfg, WindowId id,
                                       std::optional<std::int32_t> loops);
