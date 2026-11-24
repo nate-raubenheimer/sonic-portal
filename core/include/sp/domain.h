@@ -102,7 +102,8 @@ enum class LayerOp : std::uint8_t { Trial, Commit, Rollback, Restore };
 
 // The values the DSP uses for one block. Pure function of (user, active agent layer, A/B switch).
 // Every control saturates at its absolute range, so the sound is always legal even when a user edit
-// pushes user + offset past a bound. Declared here, defined in sp-core.
+// pushes user + offset past a bound. The makeup offset adds to level. EQ frequency and Q offsets are
+// octaves and log2, so they multiply. Declared here, defined in sp-core.
 UserParams effective(const UserParams& user, const AgentLayer& layer, bool agent_enabled) noexcept;
 
 } // namespace sp
