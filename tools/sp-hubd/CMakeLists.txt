@@ -1,0 +1,17 @@
+# sp-hubd: the hub in its own process, for tests and for the conditional helper-process hub (C1).
+# It does not ship in M1.
+add_executable(sp-hubd main.cpp)
+target_link_libraries(sp-hubd PRIVATE sp-net)
+target_compile_options(sp-hubd PRIVATE ${SP_WARNINGS})
+
+# P24's live and perf boxes: sp-hubd with fake tracks from verify/faketrack.py. Both bind the real
+# ports 47900..47909, so they share the lock with net.unit.
+if(NOT WIN32)
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
+	set(scenario ${PROJECT_SOURCE_DIR}/verify/scenarios/hub_registry.py)
+	add_test(NAME hub.live COMMAND Python3::Interpreter ${scenario} --hubd $<TARGET_FILE:sp-hubd>)
+	add_test(NAME hub.perf COMMAND Python3::Interpreter ${scenario} --hubd $<TARGET_FILE:sp-hubd> --perf)
+	set_tests_properties(hub.live hub.perf PROPERTIES RESOURCE_LOCK sp-ports)
+	set_tests_properties(hub.live PROPERTIES LABELS live)
+	set_tests_properties(hub.perf PROPERTIES LABELS perf TIMEOUT 180)
+endif()
