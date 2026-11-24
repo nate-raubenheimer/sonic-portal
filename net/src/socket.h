@@ -103,6 +103,13 @@ inline bool bind_loopback(SocketHandle h, int port) {
 	return ::bind(native(h), reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0;
 }
 
+// Binds 0.0.0.0, every IPv4 address. Only the probe in listener.cpp does this. Nothing listens there.
+inline bool bind_any(SocketHandle h, int port) {
+	sockaddr_in a = loopback(port);
+	a.sin_addr.s_addr = htonl(INADDR_ANY);
+	return ::bind(native(h), reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0;
+}
+
 // 0 when connected or in progress on a non-blocking socket, else the error code.
 inline int connect_loopback(SocketHandle h, int port) {
 	sockaddr_in a = loopback(port);
