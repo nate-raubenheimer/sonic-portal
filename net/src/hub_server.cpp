@@ -1,4 +1,5 @@
 #include "sp/net/hub_server.h"
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include "sp/wire_codec.h"
 
@@ -34,7 +35,7 @@ HubServer::HubServer(Listener listener, hub::HubConfig config, const ports::Cloc
 }
 
 void HubServer::turn() {
-	loop_.run_once(kHubTurn);
+	loop_.run_once(Millis{std::clamp<std::int64_t>(hub_.next_due().v - clock_.now().v, 0, kHubTurn.v)});
 	hub_.tick();
 }
 

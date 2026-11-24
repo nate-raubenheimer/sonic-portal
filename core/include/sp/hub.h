@@ -47,6 +47,10 @@ public:
     // refused as a duplicate of itself.
     void tick();
 
+    // The earliest time tick() has work: the next ping, or the end of a silent link. The I/O loop
+    // waits no longer than this, so pings and timeouts land on time.
+    Millis next_due() const noexcept;
+
     const std::vector<TrackEntry>& tracks() const noexcept { return tracks_; }
     // The events for the loop since the last call, oldest first: an EvTrackLost for every link that ended.
     std::vector<Event> take_events();

@@ -103,6 +103,13 @@ void Hub::tick() {
     for (const PendingHello& p : std::exchange(hellos_, {})) answer(p);
 }
 
+Millis Hub::next_due() const noexcept {
+    Millis due = next_ping_;
+    for (const TrackEntry& t : tracks_)
+        if (t.unanswered_since) due = std::min(due, Millis{t.unanswered_since->v + config_.link_timeout.v});
+    return due;
+}
+
 std::vector<Event> Hub::take_events() { return std::exchange(events_, {}); }
 
 // Token, then protocol, then session, then the registry. A refused hello learns nothing past the
