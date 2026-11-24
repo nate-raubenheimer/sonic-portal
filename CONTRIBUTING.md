@@ -33,4 +33,24 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+A test that fails when the code takes longer or uses more CPU than a budget gets the ctest label `perf`, as `net.perf` and `hub.perf` do. A busy machine fails these tests, so the CI jobs below run them only on request.
+
 To add a module, add a directory. The CMake files glob `core/src/<module>/`, `core/tests/<module>/`, `core/bench/<module>/` and `core/tools/<tool>/`, so you do not edit them. See [File ownership](docs/plan/m1.md#file-ownership).
+
+## Run CI on your Mac
+
+GitHub Actions is off for this repository. `ci/local.sh` runs the CI jobs on your Mac and prints a pass or fail row per job:
+
+```
+ci/local.sh                    # core-macos and core-linux, and the plug-in jobs when the change touches them
+ci/local.sh --jobs core-linux  # only the jobs you name
+ci/local.sh --post             # also set a local/<job> commit status on HEAD
+ci/local.sh --perf             # only the perf tests, natively and on Linux
+```
+
+- `core-linux` runs in an Ubuntu container on colima, so it needs `colima` and `docker`.
+- `--post` needs a clean tree and a HEAD that you have pushed.
+- The core jobs leave out the `perf` tests. Run `--perf` on an idle machine. Its statuses, `local/perf-macos` and `local/perf-linux`, end with the load average.
+- Runs from several worktrees wait for each other where they share colima, the installed plug-ins or the CPU. A waiting run prints the pid, branch and worktree it waits for. It gives up after `SP_LOCAL_LOCK_TIMEOUT` seconds (default 3600).
+
+The comment at the top of [`ci/local.sh`](ci/local.sh) lists the jobs.
