@@ -118,7 +118,7 @@ TEST_CASE("A dropped track is left out, and dropping the last missing one comple
 TEST_CASE("The ninth snapshot evicts the first") {
     SnapshotBuilder b;
     std::vector<std::shared_ptr<const Snapshot>> built;
-    for (int i = 0; i < 9; ++i) built.push_back(test::build_snapshot(b, loudness(-12.0), {{.id = "trk_00000a"}}));
+    for (int i = 0; i < 9; ++i) built.push_back(test::build_snapshot(b, loudness(-12.0), {test::FixtureTrack("trk_00000a")}));
 
     for (std::size_t i = 1; i < built.size(); ++i) CHECK(built[i]->id().v == built[i - 1]->id().v + 1);
     CHECK(b.find(built[0]->id()) == nullptr);
@@ -135,10 +135,14 @@ TEST_CASE("Stamps round-trip by value") {
     layer.eq[2] = EqOffset{DbDelta{2.0}, OctDelta{-0.5}, Log2Delta{0.3}};
     layer.makeup = DbDelta{-0.7};
 
+    test::FixtureTrack first("trk_a3f9c1");
+    first.user_rev = 4000000001u;
+    first.layer = layer;
+    test::FixtureTrack second("trk_7be204");
+    second.user_rev = 17u;
+
     SnapshotBuilder b;
-    auto s = test::build_snapshot(b, loudness(-12.0),
-                                  {{.id = "trk_a3f9c1", .user_rev = 4000000001u, .layer = layer},
-                                   {.id = "trk_7be204", .user_rev = 17u}});
+    auto s = test::build_snapshot(b, loudness(-12.0), {first, second});
     REQUIRE(s->stamps().size() == 2);
     CHECK(s->stamps()[0].id == track_id("trk_a3f9c1"));
     CHECK(s->stamps()[0].user_rev == 4000000001u);
