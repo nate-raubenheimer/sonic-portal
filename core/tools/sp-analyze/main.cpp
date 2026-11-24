@@ -1,0 +1,140 @@
+// sp-analyze <file.wav>: prints the Analyzer's metrics for a stereo WAV file as JSON, so a real render can
+// be checked against other meters and the oracle. Reads PCM 16, 24 and 32 bit, and float 32 and 64 bit.
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <vector>
+#include <nlohmann/json.hpp>
+#include "sp/analyzer.h"
+
+namespace {
+
+struct Wav {
+    double sample_rate = 0;
+    std::vector<float> left, right;
+};
+
+std::uint32_t le(const unsigned char* p, int bytes) {
+    std::uint32_t v = 0;
+    for (int i = bytes - 1; i >= 0; --i) v = (v << 8) | p[i];
+    return v;
+}
+
+float sample(const unsigned char* p, bool is_float, int bits) {
+    if (is_float && bits == 32) {
+        float f;
+        std::uint32_t u = le(p, 4);
+        std::memcpy(&f, &u, 4);
+        return f;
+    }
+    if (is_float && bits == 64) {
+        std::uint64_t u = le(p, 4) | (std::uint64_t{le(p + 4, 4)} << 32);
+        double d;
+        std::memcpy(&d, &u, 8);
+        return static_cast<float>(d);
+    }
+    // Signed PCM: shift the sample to the top of 32 bits, then scale so full scale is 1.0.
+    const auto v = static_cast<std::int32_t>(le(p, bits / 8) << (32 - bits));
+    return static_cast<float>(v / 2147483648.0);
+}
+
+std::optional<Wav> read_wav(const std::string& path, std::string& error) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        error = "cannot open " + path;
+        return std::nullopt;
+    }
+    const std::vector<unsigned char> b{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    if (b.size() < 12 || std::memcmp(b.data(), "RIFF", 4) != 0 || std::memcmp(b.data() + 8, "WAVE", 4) != 0) {
+        error = "not a RIFF WAVE file";
+        return std::nullopt;
+    }
+    int format = 0, channels = 0, bits = 0;
+    std::uint32_t rate = 0;
+    const unsigned char* data = nullptr;
+    std::size_t data_size = 0;
+    for (std::size_t at = 12; at + 8 <= b.size();) {
+        const std::size_t size = le(&b[at + 4], 4);
+        const unsigned char* body = &b[at + 8];
+        const std::size_t avail = std::min(size, b.size() - at - 8);
+        if (std::memcmp(&b[at], "fmt ", 4) == 0 && avail >= 16) {
+            format = static_cast<int>(le(body, 2));
+            channels = static_cast<int>(le(body + 2, 2));
+            rate = le(body + 4, 4);
+            bits = static_cast<int>(le(body + 14, 2));
+            if (format == 0xFFFE && avail >= 26) format = static_cast<int>(le(body + 24, 2)); // WAVE_FORMAT_EXTENSIBLE
+        } else if (std::memcmp(&b[at], "data", 4) == 0) {
+            data = body;
+            data_size = avail;
+        }
+        at += 8 + size + (size & 1);
+    }
+    const bool is_float = format == 3;
+    const bool supported = (format == 1 && (bits == 16 || bits == 24 || bits == 32)) ||
+                           (is_float && (bits == 32 || bits == 64));
+    if (!data || !supported) {
+        error = "need PCM 16, 24 or 32 bit or float 32 or 64 bit audio, got format " + std::to_string(format) + " with " +
+                std::to_string(bits) + " bits";
+        return std::nullopt;
+    }
+    if (channels != 2) {
+        error = "need 2 channels, got " + std::to_string(channels);
+        return std::nullopt;
+    }
+    if (rate < 8000) {
+        error = "need a sample rate of 8000 Hz or more, got " + std::to_string(rate);
+        return std::nullopt;
+    }
+    const std::size_t width = static_cast<std::size_t>(bits / 8);
+    const std::size_t frames = data_size / (2 * width);
+    Wav w{static_cast<double>(rate), std::vector<float>(frames), std::vector<float>(frames)};
+    for (std::size_t i = 0; i < frames; ++i) {
+        w.left[i] = sample(data + 2 * i * width, is_float, bits);
+        w.right[i] = sample(data + (2 * i + 1) * width, is_float, bits);
+    }
+    return w;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 2) {
+        std::fprintf(stderr, "usage: sp-analyze <file.wav>\n");
+        return 2;
+    }
+    std::string error;
+    const std::optional<Wav> wav = read_wav(argv[1], error);
+    if (!wav) {
+        std::fprintf(stderr, "sp-analyze: %s: %s\n", argv[1], error.c_str());
+        return 1;
+    }
+    sp::Analyzer analyzer(wav->sample_rate);
+    analyzer.push(wav->left.data(), wav->right.data(), wav->left.size());
+    const sp::Metrics m = analyzer.metrics();
+    using Json = nlohmann::ordered_json;     // keys in the order written
+    Json bands, tonal;
+    for (int b = 0; b < sp::kBands; ++b) {
+        bands[sp::kBandNames[b]] = m.bands_db[b];
+        tonal[sp::kBandNames[b]] = m.tonal_db[b];
+    }
+    const Json out{
+        {"file", argv[1]},
+        {"sample_rate", wav->sample_rate},
+        {"seconds", static_cast<double>(wav->left.size()) / wav->sample_rate},
+        {"lufs", m.lufs},
+        {"true_peak_db", m.true_peak_db},
+        {"crest_factor_db", m.crest_factor_db},
+        {"phase_correlation", m.phase_correlation ? Json(*m.phase_correlation) : Json()},
+        {"stereo_width_db", m.stereo_width_db},
+        {"balance_db", m.balance_db},
+        {"bands_db", bands},
+        {"tonal_db", tonal},
+    };
+    std::printf("%s\n", out.dump(1).c_str());
+    return 0;
+}
