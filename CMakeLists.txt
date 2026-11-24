@@ -12,6 +12,11 @@ set(SP_WARNINGS
 
 enable_testing()
 include(cmake/deps.cmake)
+find_program(SP_BASH bash REQUIRED)
+
+add_test(NAME boundaries.no_juce COMMAND ${SP_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/ci/check-boundaries.sh)
+set_tests_properties(boundaries.no_juce PROPERTIES LABELS static)
+include(schemas/tests.cmake)
 
 # A module joins the build when its CMakeLists.txt exists, so a PR that adds one never edits this file.
 foreach(module IN ITEMS core net juce bridge bench)
