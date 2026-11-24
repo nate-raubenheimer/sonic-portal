@@ -77,13 +77,29 @@ private:
     float peak_ = 0.0f;
 };
 
+// Phase correlation, width and balance, each from sums over the whole window. Balance K-weights each channel.
+class Stereo {
+public:
+    explicit Stereo(double sample_rate);
+    void push(const float* left, const float* right, std::size_t n) noexcept;
+    std::optional<double> correlation() const;  // nullopt when a channel is silent
+    double width_db() const;                    // 10 log10(sum S^2 / sum M^2), M = (L+R)/2, S = (L-R)/2
+    double balance_db() const;                  // R minus L K-weighted energy
+
+private:
+    std::array<KWeighting, 2> filters_;
+    double ll_ = 0, rr_ = 0, lr_ = 0;           // sums of L^2, R^2 and L*R
+    double mm_ = 0, ss_ = 0;                    // sums of M^2 and S^2
+    double kl_ = 0, kr_ = 0;                    // sums of K-weighted L^2 and R^2
+};
+
 } // namespace analyzer_detail
 
 class Analyzer {
 public:
     explicit Analyzer(double sample_rate);   // sample_rate >= 8000
     void push(const float* left, const float* right, std::size_t n);
-    // Fills lufs, true_peak_db and crest_factor_db. The other fields keep their defaults.
+    // Fills every field except bands_db and tonal_db, which keep their defaults.
     Metrics metrics() const;
     // Short-term loudness (3 s, ungated) of the window ending at each 100 ms step, from 3 s on.
     std::vector<double> short_term_lufs() const;
@@ -91,6 +107,7 @@ public:
 private:
     analyzer_detail::Loudness loudness_;
     analyzer_detail::TruePeak true_peak_;
+    analyzer_detail::Stereo stereo_;
 };
 
 } // namespace sp
