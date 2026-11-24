@@ -1,19 +1,19 @@
 # Spike 05: telemetry DSP and the masking metric
 
-Issue #5. Prototype in [`prototypes/telemetry-dsp/`](../../prototypes/telemetry-dsp/). It is throwaway Python, and the plugin version will be C++.
+Issue #5. Prototype in [`tools/dsp-oracle/`](../../tools/dsp-oracle/). It is throwaway Python, and the plugin version will be C++.
 
 Every number in the telemetry payload now has a definition and an offline check. The check script runs 73 checks, and all 73 pass. Masking uses metric C2, which counts how much two tracks share the same 1/3-octave cells at the same time. A snapshot must cover a whole number of loops, and each applied move starts a fresh window.
 
 ## Rerun the checks
 
 ```
-cd prototypes/telemetry-dsp
+cd tools/dsp-oracle
 python3.14 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python run_all.py
 ```
 
-The script needs `ffmpeg` on `PATH` and takes about 12 s. It prints the table, writes [`results.txt`](../../prototypes/telemetry-dsp/results.txt), and exits 1 on any failure. Two runs give identical output because all signals use fixed seeds.
+The script needs `ffmpeg` on `PATH` and takes about 12 s. It prints the table, writes [`results.txt`](../../tools/dsp-oracle/results.txt), and exits 1 on any failure. Two runs give identical output because all signals use fixed seeds.
 
 ## Decisions
 
