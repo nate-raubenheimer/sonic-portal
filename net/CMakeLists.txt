@@ -13,7 +13,7 @@ if(WIN32)
 	target_link_libraries(sp-net PUBLIC ws2_32)
 endif()
 
-# tests/*_test.cpp builds test-net, registered as net.unit.
+# tests/*_test.cpp builds test-net. Tests tagged [perf] run as net.perf, the rest as net.unit.
 # They bind the real ports 47900..47909, so no two of them run at once.
 file(GLOB test_sources CONFIGURE_DEPENDS tests/*_test.cpp)
 add_executable(test-net ${test_sources})
@@ -23,5 +23,16 @@ target_compile_options(test-net PRIVATE ${SP_WARNINGS})
 if(WIN32)
 	target_compile_definitions(test-net PRIVATE ${sp_net_windows_defines})
 endif()
-add_test(NAME net.unit COMMAND test-net)
-set_tests_properties(net.unit PROPERTIES RESOURCE_LOCK sp-ports)
+add_test(NAME net.unit COMMAND test-net "~[perf]")
+add_test(NAME net.perf COMMAND test-net "[perf]")
+set_tests_properties(net.unit net.perf PROPERTIES RESOURCE_LOCK sp-ports)
+set_tests_properties(net.perf PROPERTIES LABELS perf)
+
+# The fixture server for the live check: NDJSON echo and HTTP echo on the first free port.
+add_executable(sp-net-fixture tests/fixture_server.cpp)
+target_link_libraries(sp-net-fixture PRIVATE sp-net)
+target_compile_options(sp-net-fixture PRIVATE ${SP_WARNINGS})
+if(NOT WIN32)
+	add_test(NAME net.live COMMAND ${SP_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/tests/live.sh $<TARGET_FILE:sp-net-fixture>)
+	set_tests_properties(net.live PROPERTIES RESOURCE_LOCK sp-ports LABELS live)
+endif()
