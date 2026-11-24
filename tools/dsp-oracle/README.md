@@ -15,4 +15,10 @@ python3 -m venv .venv
 .venv/bin/python run_all.py
 ```
 
-`run_all.py` writes `results.txt` and exits 1 if any check fails. Generated WAV files go to `out/`, which git ignores.
+`run_all.py` writes `results.txt` and exits 1 if any check fails. Generated WAV files go to `out/`, which git ignores. With `--check`, it compares the table with `results.txt` instead of writing it.
+
+## Golden fixtures
+
+`export_golden.py OUT_DIR` writes `OUT_DIR/expected.json`, with one entry per PASS row, and the float32 signals the entries name. Its docstring defines the entry format. The signals take about 350 MB, so they are regenerated from fixed seeds and never committed.
+
+ctest runs both scripts from `core/tests/golden/tests.cmake`. `golden.oracle` runs `run_all.py --check`. `golden.export` writes the fixtures to `build/golden/`.

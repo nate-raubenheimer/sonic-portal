@@ -1,7 +1,9 @@
 # Golden fixtures for the C++ Analyzer, made by the spike #5 oracle in tools/dsp-oracle.
 #   golden.venv    builds the oracle's venv in <build>/golden/venv.
 #   golden.oracle  reruns run_all.py and fails on any difference from the committed results.txt.
-# A test that reads the fixtures sets FIXTURES_REQUIRED golden. Without Python 3.12 and ffmpeg the tests skip.
+#   golden.export  writes <build>/golden/expected.json and the signals it names. See export_golden.py.
+# Without Python 3.12 and ffmpeg these tests skip. A test that reads the fixtures sets FIXTURES_REQUIRED golden
+# and skips when <build>/golden/expected.json is missing.
 set(oracle ${PROJECT_SOURCE_DIR}/tools/dsp-oracle)
 set(golden ${CMAKE_BINARY_DIR}/golden)
 find_package(Python3 3.12 COMPONENTS Interpreter)
@@ -14,10 +16,11 @@ else()
 	set(venv_python ${CMAKE_COMMAND} -E env -- ${golden}/venv/bin/python)
 endif()
 
-set(golden_tests venv oracle)
+set(golden_tests venv oracle export)
 if(Python3_Interpreter_FOUND AND SP_FFMPEG)
 	add_test(NAME golden.venv COMMAND ${Python3_EXECUTABLE} ${oracle}/make_venv.py ${golden}/venv)
 	add_test(NAME golden.oracle COMMAND ${venv_python} ${oracle}/run_all.py --check --out ${golden}/oracle)
+	add_test(NAME golden.export COMMAND ${venv_python} ${oracle}/export_golden.py ${golden})
 else()
 	foreach(name IN LISTS golden_tests)
 		add_test(NAME golden.${name} COMMAND ${CMAKE_COMMAND} -E echo "skipped: needs Python 3.12 and ffmpeg")
@@ -29,3 +32,4 @@ foreach(name IN LISTS golden_tests)
 endforeach()
 set_tests_properties(golden.venv PROPERTIES FIXTURES_SETUP golden-venv)
 set_tests_properties(golden.oracle PROPERTIES FIXTURES_REQUIRED golden-venv)
+set_tests_properties(golden.export PROPERTIES FIXTURES_REQUIRED golden-venv FIXTURES_SETUP golden)

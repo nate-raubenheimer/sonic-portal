@@ -23,11 +23,26 @@ OUT = os.path.join(HERE, "out")
 RESULTS = os.path.join(HERE, "results.txt")
 ROWS = []        # (section, check, expected, measured, tol, status)
 NOTES = []       # free-form evidence lines
+GOLDEN = None    # export_golden.py sets a list, and each row then appends (row, its fixture)
 
 
-def row(section, check, expected, measured, tol, ok=None):
+def row(section, check, expected, measured, tol, ok=None, golden=None):
     status = "info" if ok is None else ("PASS" if ok else "FAIL")
     ROWS.append((section, check, expected, measured, tol, status))
+    if GOLDEN is not None:
+        GOLDEN.append((ROWS[-1], golden))
+
+
+def m(metric, signals, value, fs=FS, span=None, **params):
+    """One measurement behind a golden fixture: metric(signals[span], **params) gave value."""
+    return dict(metric=metric, signals=signals if isinstance(signals, list) else [signals],
+                fs=fs, span=span, params=params, value=value)
+
+
+def fixture(kind, measurements, reference, source, lo=None, hi=None, **extra):
+    """The golden fixture of a PASS row. export_golden.py defines the kinds."""
+    return dict(measurements=measurements,
+                check=dict(kind=kind, reference=reference, source=source, lo=lo, hi=hi, **extra))
 
 
 def fmt(v, d=2):
@@ -175,18 +190,22 @@ def section_loudness(loop):
     ]
     for name, x, exp in cases:
         I = dsp.integrated_lufs(x, FS)
-        row(sec, f"I {name}", fmt(exp, 1), fmt(I), "+/-0.1 LU", abs(I - exp) <= 0.1)
+        row(sec, f"I {name}", fmt(exp, 1), fmt(I), "+/-0.1 LU", abs(I - exp) <= 0.1,
+            fixture("each", [m("integrated_lufs", x, I)], [exp], "analytic", -0.1, 0.1))
     x = sine_sequence([(-23, 20)])
     S = dsp.short_term_lufs(x, FS)
-    row(sec, "S 3341#1 sine -23 dBFS", "-23.0", fmt(S), "+/-0.1 LU", abs(S + 23) <= 0.1)
+    row(sec, "S 3341#1 sine -23 dBFS", "-23.0", fmt(S), "+/-0.1 LU", abs(S + 23) <= 0.1,
+        fixture("each", [m("short_term_lufs", x, S)], [-23.0], "analytic", -0.1, 0.1))
     # 3341 case 9: 1.34 s at -20 dBFS, 1.66 s at -30 dBFS, repeated. S must be constant -23.
     x = sine_sequence([(-20, 1.34), (-30, 1.66)] * 5)
     t, S = dsp.short_term_series(x, FS)
     dev = np.max(np.abs(S - (-23.0)))
-    row(sec, "S 3341#9 alternating -20/-30 dBFS", "-23.0 const", f"max dev {dev:.3f}", "+/-0.1 LU", dev <= 0.1)
+    row(sec, "S 3341#9 alternating -20/-30 dBFS", "-23.0 const", f"max dev {dev:.3f}", "+/-0.1 LU", dev <= 0.1,
+        fixture("each", [m("short_term_series", x, S)], [-23.0], "analytic", -0.1, 0.1))
     x = sine_sequence([(-23, 20)], fs=44100)
     I = dsp.integrated_lufs(x, 44100)
-    row(sec, "I sine -23 dBFS at 44.1 kHz", "-23.0", fmt(I), "+/-0.1 LU", abs(I + 23) <= 0.1)
+    row(sec, "I sine -23 dBFS at 44.1 kHz", "-23.0", fmt(I), "+/-0.1 LU", abs(I + 23) <= 0.1,
+        fixture("each", [m("integrated_lufs", x, I, fs=44100)], [-23.0], "analytic", -0.1, 0.1))
 
     refs = [
         ("pink noise 20-20k -20 dB", multisine(20, 20000, -20, 10, seed=2)[0]),
@@ -199,8 +218,10 @@ def section_loudness(loop):
         I = dsp.integrated_lufs(x, FS)
         ff = ffmpeg_ebur128(p)
         pl = pyloudnorm_I(x, FS)
-        row(sec, f"I {name} vs ffmpeg", fmt(ff["I"], 1), fmt(I), "+/-0.1 LU", abs(I - ff["I"]) <= 0.1)
-        row(sec, f"I {name} vs pyloudnorm", fmt(pl), fmt(I), "+/-0.1 LU", abs(I - pl) <= 0.1)
+        row(sec, f"I {name} vs ffmpeg", fmt(ff["I"], 1), fmt(I), "+/-0.1 LU", abs(I - ff["I"]) <= 0.1,
+            fixture("each", [m("integrated_lufs", x, I)], [ff["I"]], "ffmpeg", -0.1, 0.1, ffmpeg="I"))
+        row(sec, f"I {name} vs pyloudnorm", fmt(pl), fmt(I), "+/-0.1 LU", abs(I - pl) <= 0.1,
+            fixture("each", [m("integrated_lufs", x, I)], [pl], "pyloudnorm", -0.1, 0.1))
     # Short-term series against ffmpeg on the loop (ffmpeg prints 1 decimal).
     x = np.tile(loop, (2, 1))
     ff = ffmpeg_ebur128(write("lufs_loop_series", x))
@@ -212,9 +233,11 @@ def section_loudness(loop):
         ffS = np.array([ff["S"][list(ff["t"]).index(tf)] for tf in tf_sel])
         d = np.max(np.abs(S[idx] - ffS))
         if best is None or d < best[0]:
-            best = (d, off, len(idx))
-    row(sec, f"S series loop vs ffmpeg ({best[2]} pts)", "same", f"max |d| {best[0]:.3f}",
-        "+/-0.1 LU", best[0] <= 0.1)
+            best = (d, off, len(idx), idx, tf_sel, ffS)
+    d, _, n, idx, tf_sel, ffS = best
+    row(sec, f"S series loop vs ffmpeg ({n} pts)", "same", f"max |d| {d:.3f}", "+/-0.1 LU", d <= 0.1,
+        fixture("each", [m("short_term_series", x, S[idx], t_end_s=t[idx])], [ffS], "ffmpeg", -0.1, 0.1,
+                ffmpeg="S", ffmpeg_t=tf_sel))
     NOTES.append(f"ffmpeg S time alignment offset that matched best: {best[1]:+.1f} s")
 
 
@@ -237,7 +260,8 @@ def section_true_peak(loop):
         for k in kinds:
             v = dsp.true_peak_db(x, FS, k)
             ok = (-0.4 <= v - A <= 0.2) if k == "flat4" else None
-            row(sec, f"{name} [{k}]", fmt(A), fmt(v), "+0.2/-0.4 dB", ok)
+            row(sec, f"{name} [{k}]", fmt(A), fmt(v), "+0.2/-0.4 dB", ok,
+                fixture("each", [m("true_peak_db", x, v)], [A], "analytic", -0.4, 0.2) if k == "flat4" else None)
         row(sec, f"{name} [ffmpeg]", fmt(A), fmt(ff, 1), "+0.2/-0.4 dB", None)
         row(sec, f"{name} [sample peak]", fmt(A), fmt(sp), "-", None)
     # High-frequency worst case. 16 and 19.2 kHz lock to the 4x grid (12 and 10 points per
@@ -246,6 +270,7 @@ def section_true_peak(loop):
     for f in (16000, 19200):
         errs = {k: [] for k in kinds}
         ideal, impl_vs_ideal = [], []
+        flat4, i4s = [], []
         for ph in np.linspace(0, 2 * np.pi / (4 * FS / f), 16, endpoint=False):
             x = sine(f, A, 0.25, phase=ph)
             t4 = np.arange(int(0.1 * FS * 4)) / (4 * FS)
@@ -256,32 +281,39 @@ def section_true_peak(loop):
                 errs[k].append(v - A)
                 if k == "flat4":
                     impl_vs_ideal.append(v - i4)
+                    flat4.append(m("true_peak_db", x, v))
+                    i4s.append(i4)
         row(sec, f"{f/1000:g} kHz worst phase [ideal 4x]", "0 err", f"{min(ideal):+.2f}", "+0.2/-0.4 dB", None)
         for k in kinds:
             row(sec, f"{f/1000:g} kHz worst phase [{k}]", "0 err", f"{min(errs[k]):+.2f}..{max(errs[k]):+.2f}",
                 "+0.2/-0.4 dB", None)
         d = max(abs(v) for v in impl_vs_ideal)
-        row(sec, f"{f/1000:g} kHz flat4 vs ideal 4x, 16 phases", "0", f"max |d| {d:.3f}", "+/-0.05 dB", d <= 0.05)
+        row(sec, f"{f/1000:g} kHz flat4 vs ideal 4x, 16 phases", "0", f"max |d| {d:.3f}", "+/-0.05 dB", d <= 0.05,
+            fixture("each", flat4, i4s, "analytic", -0.05, 0.05))
     x = np.tile(loop, (2, 1))
     ff = ffmpeg_ebur128(write("tp_loop", x))["TP"]
     v = dsp.true_peak_db(x, FS, "flat4")
-    row(sec, "loop flat4 vs ffmpeg", fmt(ff, 1), fmt(v), "+/-0.2 dB", abs(v - ff) <= 0.2)
+    row(sec, "loop flat4 vs ffmpeg", fmt(ff, 1), fmt(v), "+/-0.2 dB", abs(v - ff) <= 0.2,
+        fixture("each", [m("true_peak_db", x, v)], [ff], "ffmpeg", -0.2, 0.2, ffmpeg="TP"))
 
 
 def section_dynamics_stereo(loop):
     sec = "Crest"
     x = sine(1000, -6, 4)
     v = dsp.crest_factor_db(x, FS)
-    row(sec, "sine 1 kHz", "+3.01", fmt(v), "+/-0.05 dB", abs(v - 3.01) <= 0.05)
+    row(sec, "sine 1 kHz", "+3.01", fmt(v), "+/-0.05 dB", abs(v - 3.01) <= 0.05,
+        fixture("each", [m("crest_factor_db", x, v)], [3.01], "analytic", -0.05, 0.05))
     # 8 s window (4 bars at 120 bpm), sine active for the last 4 s. Gate-block edges add a
     # few tenths: measured +0.43 at a 4 s window, +0.21 at 8 s, +0.10 at 16 s.
     half = np.vstack([np.zeros((4 * FS, 2)), sine(1000, -6, 4)])
     v = dsp.crest_factor_db(half, FS)
-    row(sec, "sine, half of 8 s window silent (gated)", "+3.01", fmt(v), "+/-0.25 dB", abs(v - 3.01) <= 0.25)
+    row(sec, "sine, half of 8 s window silent (gated)", "+3.01", fmt(v), "+/-0.25 dB", abs(v - 3.01) <= 0.25,
+        fixture("each", [m("crest_factor_db", half, v)], [3.01], "analytic", -0.25, 0.25))
     row(sec, "sine, half silent, ungated RMS", "+3.01", fmt(dsp.crest_factor_db(half, FS, gated=False)), "-", None)
     x = sine(FS / 4, -6, 4, phase=np.pi / 4)
     v = dsp.crest_factor_db(x, FS)
-    row(sec, "sine fs/4 45deg (true peak)", "+3.01", fmt(v), "+/-0.2 dB", abs(v - 3.01) <= 0.2)
+    row(sec, "sine fs/4 45deg (true peak)", "+3.01", fmt(v), "+/-0.2 dB", abs(v - 3.01) <= 0.2,
+        fixture("each", [m("crest_factor_db", x, v)], [3.01], "analytic", -0.2, 0.2))
     row(sec, "sine fs/4 45deg (sample peak)", "+3.01", fmt(dsp.crest_factor_db(x, FS, peak="sample")), "-", None)
     sq = np.repeat(np.where(np.arange(4 * FS) % 48 < 24, 0.5, -0.5)[:, None], 2, 1)
     row(sec, "naive square 1 kHz (true peak)", "+0.00", fmt(dsp.crest_factor_db(sq, FS)), "-", None)
@@ -313,17 +345,23 @@ def section_dynamics_stereo(loop):
     for name, x, c, wd, b, ctol in cases:
         cm, wm, bm = dsp.phase_correlation(x), dsp.stereo_width_db(x), dsp.balance_db(x, FS)
         okc = (cm is None) if c is None else abs(cm - c) <= ctol
-        row(sec, f"corr {name}", fmt(c), fmt(cm, 3), f"+/-{ctol}", okc)
+        row(sec, f"corr {name}", fmt(c), fmt(cm, 3), f"+/-{ctol}", okc,
+            fixture("each", [m("phase_correlation", x, cm)], [c], "analytic", -ctol, ctol))
         wtol = 0.25 if "pink" in name else 0.1
-        row(sec, f"width {name}", fmt(wd), fmt(wm), f"+/-{wtol} dB", abs(wm - wd) <= wtol)
-        row(sec, f"balance {name}", fmt(b), fmt(bm), f"+/-{wtol} dB", abs(bm - b) <= wtol)
+        row(sec, f"width {name}", fmt(wd), fmt(wm), f"+/-{wtol} dB", abs(wm - wd) <= wtol,
+            fixture("each", [m("stereo_width_db", x, wm)], [wd], "analytic", -wtol, wtol))
+        row(sec, f"balance {name}", fmt(b), fmt(bm), f"+/-{wtol} dB", abs(bm - b) <= wtol,
+            fixture("each", [m("balance_db", x, bm)], [b], "analytic", -wtol, wtol))
     # A +3 dB side gain (the M1 width control) must move width by exactly +3 dB.
     part = 0.6 * unc + 0.4 * unc[:, ::-1]
-    m, s = (part[:, 0] + part[:, 1]) / 2, (part[:, 0] - part[:, 1]) / 2
+    mid, s = (part[:, 0] + part[:, 1]) / 2, (part[:, 0] - part[:, 1]) / 2
     s = s * 10 ** (3 / 20)
-    wider = np.stack([m + s, m - s], 1)
-    d = dsp.stereo_width_db(wider) - dsp.stereo_width_db(part)
-    row(sec, "width delta after +3 dB side gain", "+3.00", fmt(d), "+/-0.01 dB", abs(d - 3) <= 0.01)
+    wider = np.stack([mid + s, mid - s], 1)
+    w0, w1 = dsp.stereo_width_db(part), dsp.stereo_width_db(wider)
+    d = w1 - w0
+    row(sec, "width delta after +3 dB side gain", "+3.00", fmt(d), "+/-0.01 dB", abs(d - 3) <= 0.01,
+        fixture("delta", [m("stereo_width_db", part, w0), m("stereo_width_db", wider, w1)], [3.0], "analytic",
+                -0.01, 0.01, pairs=[[0, 1]]))
     row(sec, "loop corr / width / balance", "-",
         f"{dsp.phase_correlation(loop):.2f} / {dsp.stereo_width_db(loop):+.1f} / {dsp.balance_db(loop, FS):+.1f}",
         "-", None)
@@ -361,35 +399,46 @@ def section_bands(loop):
 
     for key, fn in approaches.items():
         ok = (lambda c: c) if key == chosen else (lambda c: None)
+        gold = fixture if key == chosen else (lambda *a, **k: None)
         # B1: sine at each band's geometric centre, -12 dBFS.
         errs = []
         leak = []
+        ms = []
         for i, (_, lo, hi) in enumerate(dsp.BANDS):
             f = np.sqrt(lo * hi)
             x = sine(f, -12, 8, do_fade=False)
             p = dsp.band_db(measure(fn, x))
             errs.append(p[i] + 12)
+            ms.append(m("band_db", x, p[i], band=i))
             for j, (_, lo2, hi2) in enumerate(dsp.BANDS):
                 if hi2 * 2 <= f or lo2 / 2 >= f:       # band edge at least an octave away
                     leak.append(p[j] + 12)
         e = max(abs(v) for v in errs)
-        row(sec, f"[{key}] sine at band centres -12 dBFS", "-12.00", f"max err {e:.2f}", "+/-0.1 dB", ok(e <= 0.1))
+        row(sec, f"[{key}] sine at band centres -12 dBFS", "-12.00", f"max err {e:.2f}", "+/-0.1 dB", ok(e <= 0.1),
+            gold("each", ms, [-12.0] * len(ms), "analytic", -0.1, 0.1))
         row(sec, f"[{key}] leakage into bands >=1 oct away", "<= -40", f"max {max(leak):+.1f}", "-", None)
         # B2: sines 1/6 octave inside each edge.
         errs = []
+        ms = []
         for i, (_, lo, hi) in enumerate(dsp.BANDS):
             for f in (lo * 2 ** (1 / 6), hi * 2 ** (-1 / 6)):
-                p = dsp.band_db(measure(fn, sine(f, -12, 8, do_fade=False)))
+                x = sine(f, -12, 8, do_fade=False)
+                p = dsp.band_db(measure(fn, x))
                 errs.append(p[i] + 12)
+                ms.append(m("band_db", x, p[i], band=i))
         e = max(abs(v) for v in errs)
-        row(sec, f"[{key}] sine 1/6 oct inside edges", "-12.00", f"max err {e:.2f}", "+/-0.5 dB", ok(e <= 0.5))
+        row(sec, f"[{key}] sine 1/6 oct inside edges", "-12.00", f"max err {e:.2f}", "+/-0.5 dB", ok(e <= 0.5),
+            gold("each", ms, [-12.0] * len(ms), "analytic", -0.5, 0.5))
         # B3: exact pink multisine: every band against its synthesised power.
         x, exact = multisine(20, 20000, -20, 8, seed=7)
         p = measure(fn, x)
         e = np.max(np.abs(dsp.band_db(p) - dsp.band_db(exact)))
-        row(sec, f"[{key}] pink, all 7 bands vs exact", "0", f"max err {e:.2f}", "+/-0.25 dB", ok(e <= 0.25))
+        row(sec, f"[{key}] pink, all 7 bands vs exact", "0", f"max err {e:.2f}", "+/-0.25 dB", ok(e <= 0.25),
+            gold("each", [m("band_db", x, dsp.band_db(p))], [dsp.band_db(exact)], "analytic", -0.25, 0.25))
         es = dsp.db10(p.sum()) - dsp.db10(exact.sum())
-        row(sec, f"[{key}] pink, band sum vs total", "0", fmt(es), "+/-0.1 dB", ok(abs(es) <= 0.1))
+        row(sec, f"[{key}] pink, band sum vs total", "0", fmt(es), "+/-0.1 dB", ok(abs(es) <= 0.1),
+            gold("each", [m("band_total_db", x, dsp.band_db(p.sum()))], [dsp.band_db(exact.sum())], "analytic",
+                 -0.1, 0.1))
         # B4: +3 dB peaking EQ at 3 kHz, Q 1 on pink: change in each band vs exact from |H|^2.
         b, a = rbj_peak(3000, 3, 1.0)
         y = signal.lfilter(b, a, np.vstack([x, x]), axis=0)[len(x):]
@@ -398,18 +447,24 @@ def section_bands(loop):
         H2 = np.abs(signal.freqz(b, a, worN=fr, fs=FS)[1]) ** 2
         X = np.mean([np.abs(np.fft.rfft(x[:, c])) ** 2 for c in range(2)], axis=0)
         exact_eq = np.array([(2 * X * H2 / n ** 2)[(fr >= lo) & (fr < hi)].sum() for _, lo, hi in dsp.BANDS])
-        d_meas = dsp.db10(measure(fn, y)) - dsp.db10(p)
+        py = measure(fn, y)
+        d_meas = dsp.db10(py) - dsp.db10(p)
         d_exact = dsp.db10(exact_eq) - dsp.db10(exact)
         e = np.max(np.abs(d_meas - d_exact))
-        row(sec, f"[{key}] EQ +3 dB @3k: band deltas vs exact", "0", f"max err {e:.2f}", "+/-0.2 dB", ok(e <= 0.2))
+        row(sec, f"[{key}] EQ +3 dB @3k: band deltas vs exact", "0", f"max err {e:.2f}", "+/-0.2 dB", ok(e <= 0.2),
+            gold("delta", [m("band_db", x, dsp.band_db(p)), m("band_db", y, dsp.band_db(py))], [d_exact],
+                 "analytic", -0.2, 0.2, pairs=[[0, 1]]))
         if key == chosen:
             NOTES.append("EQ +3 dB @3k Q1 band deltas (exact): " +
                          ", ".join(f"{nm}={v:+.2f}" for nm, v in zip(names, d_exact)))
             # B5: gain invariance of tonal_db.
+            quiet = x * 10 ** (-10 / 20)
             t1 = dsp.tonal_db(p)
-            t2 = dsp.tonal_db(measure(fn, x * 10 ** (-10 / 20)))
+            t2 = dsp.tonal_db(measure(fn, quiet))
             e = np.max(np.abs(t1 - t2))
-            row(sec, f"[{key}] tonal_db after -10 dB gain", "unchanged", f"max d {e:.4f}", "+/-0.01 dB", e <= 0.01)
+            row(sec, f"[{key}] tonal_db after -10 dB gain", "unchanged", f"max d {e:.4f}", "+/-0.01 dB", e <= 0.01,
+                fixture("delta", [m("tonal_db", x, t1), m("tonal_db", quiet, t2)], [0.0], "invariance", -0.01, 0.01,
+                        pairs=[[0, 1]]))
             bd = dsp.band_db(measure(fn, loop))
             NOTES.append("loop bands_db: " + ", ".join(f"{nm}={v:+.1f}" for nm, v in zip(names, bd)))
             NOTES.append("loop tonal_db: " + ", ".join(
@@ -489,23 +544,30 @@ def section_masking(loop):
         ("12 neighbours in one critical band: 200-250 vs 300-350 (-15 dB)",
          [noise(200, 250, -10), noise(300, 350, -25)], "arguable", None),
     ]
-    results = {}
+    results, tracks_of = {}, {}
     for name, tracks, should, exp in cases:
         r = masking_scores(tracks)
-        results[name] = r
+        results[name], tracks_of[name] = r, tracks
         v, b, s = r["C2"]
         row(sec, f"C2 {name}", "/".join(sorted(exp)) if exp else "-", f"{s} ({v:+.1f} dB, {b})",
-            "severity" if exp else "-", (s in exp) if exp else None)
+            "severity" if exp else "-", (s in exp) if exp else None,
+            fixture("severity", [m("masking_c2", tracks, v)], [sorted(exp)], "design",
+                    thresholds=list(dsp.C2_THRESHOLDS)) if exp else None)
         for k in ("C1", "C3"):
             vk, bk, sk = r[k]
             row(sec, f"{k} {name} [should: {should}]", "-", f"{sk} ({vk:+.1f} dB, {bk})", "-", None)
     # Gain invariance: scale every track by -20 dB.
-    v1 = results["1 same band 2-4k, equal level"]["C2"][0]
-    v2 = masking_scores([a_eq * 0.1, b_eq * 0.1])["C2"][0]
-    row(sec, "C2 case 1 after -20 dB on all tracks", fmt(v1), fmt(v2), "+/-0.05 dB", abs(v1 - v2) <= 0.05)
+    case1, case10 = "1 same band 2-4k, equal level", "10 case 1 after -6 dB cut on B"
+    v1 = results[case1]["C2"][0]
+    quiet = [a_eq * 0.1, b_eq * 0.1]
+    v2 = masking_scores(quiet)["C2"][0]
+    row(sec, "C2 case 1 after -20 dB on all tracks", fmt(v1), fmt(v2), "+/-0.05 dB", abs(v1 - v2) <= 0.05,
+        fixture("delta", [m("masking_c2", tracks_of[case1], v1), m("masking_c2", quiet, v2)], [0.0], "invariance",
+                -0.05, 0.05, pairs=[[0, 1]]))
     exp10 = 10 * np.log10(2 / (10 ** 0.6 + 1))
-    v10 = results["10 case 1 after -6 dB cut on B"]["C2"][0]
-    row(sec, "C2 case 10 value vs 10log10(2/(10^0.6+1))", fmt(exp10), fmt(v10), "+/-0.5 dB", abs(v10 - exp10) <= 0.5)
+    v10 = results[case10]["C2"][0]
+    row(sec, "C2 case 10 value vs 10log10(2/(10^0.6+1))", fmt(exp10), fmt(v10), "+/-0.5 dB", abs(v10 - exp10) <= 0.5,
+        fixture("each", [m("masking_c2", tracks_of[case10], v10)], [exp10], "analytic", -0.5, 0.5))
     NOTES.append(f"C2 bias on case 1 (ideal 0.0 dB): {v1:+.2f} dB")
 
 
@@ -528,13 +590,16 @@ def section_averaging(loop):
     fq = np.fft.rfftfreq(L, 1 / FS)
     exact = np.array([np.sum(np.abs(X[(fq >= lo) & (fq < hi)]) ** 2) / L ** 2 for lo, hi in edges])
     e = np.max(np.abs(out[("pow", 16384)] - dsp.band_db(exact)))
-    row(sec, "loop power mean (N=16384) vs exact, 7 bands", "0", f"max err {e:.2f}", "+/-0.25 dB", e <= 0.25)
+    middle = [m("band_db_window", three, out[("pow", N)], n_fft=N, start=L, end=2 * L) for N in (4096, 16384)]
+    row(sec, "loop power mean (N=16384) vs exact, 7 bands", "0", f"max err {e:.2f}", "+/-0.25 dB", e <= 0.25,
+        fixture("each", middle[1:], [dsp.band_db(exact)], "analytic", -0.25, 0.25))
     e4 = np.max(np.abs(out[("pow", 4096)] - dsp.band_db(exact)))
     row(sec, "loop power mean (N=4096) vs exact, 7 bands", "0", f"max err {e4:.2f}", "-", None)
     # Bands >= 2 kHz hold no steady tones near an edge, so both frame sizes resolve them.
     d_pow = np.max(np.abs(out[("pow", 16384)] - out[("pow", 4096)])[4:])
     d_db = np.max(np.abs(out[("db", 16384)] - out[("db", 4096)])[4:])
-    row(sec, "power mean: frame 16384 vs 4096 (>=2 kHz)", "same", f"max d {d_pow:.2f} dB", "+/-0.1 dB", d_pow <= 0.1)
+    row(sec, "power mean: frame 16384 vs 4096 (>=2 kHz)", "same", f"max d {d_pow:.2f} dB", "+/-0.1 dB", d_pow <= 0.1,
+        fixture("delta", middle, [0.0], "invariance", -0.1, 0.1, pairs=[[0, 1]], elements=[4, 5, 6]))
     row(sec, "dB mean: frame 16384 vs 4096 (>=2 kHz)", "same", f"max d {d_db:.2f} dB", "-", None)
     gap = np.max(out[("pow", 16384)] - out[("db", 16384)])
     row(sec, "power mean minus dB mean (loop, worst band)", "-", f"{gap:+.2f} dB", "-", None)
@@ -551,19 +616,23 @@ def section_averaging(loop):
 
     for W, label in ((3.0, "3 s (short-term)"), (4.0, "2 bars"), (8.0, "4 bars = loop"),
                      (12.0, "6 bars"), (16.0, "8 bars = 2 loops")):
-        Ls, Bs = [], []
+        Ls, Bs, Lm, Bm = [], [], [], []
         for s0 in np.arange(0, loop_s, 0.25):
-            seg = sig[int(s0 * FS):int((s0 + W) * FS)]
-            Ls.append(dsp.integrated_lufs(seg, FS))
+            span = [int(s0 * FS), int((s0 + W) * FS)]
+            Ls.append(dsp.integrated_lufs(sig[span[0]:span[1]], FS))
             Bs.append(bands_window(s0, s0 + W))
+            Lm.append(m("integrated_lufs", sig, Ls[-1], span=span))
+            Bm.append(m("band_db_window", sig, Bs[-1], n_fft=N, start=s0 * FS, end=(s0 + W) * FS))
         Bs = np.array(Bs)
         ls = max(Ls) - min(Ls)
         bs = np.max(Bs.max(axis=0) - Bs.min(axis=0))
         whole = abs(W / loop_s - round(W / loop_s)) < 1e-9
         row(sec, f"window {label}: LUFS spread over start", "~0" if whole else "-", f"{ls:.2f} LU",
-            "<=0.2" if whole else "-", (ls <= 0.2) if whole else None)
+            "<=0.2" if whole else "-", (ls <= 0.2) if whole else None,
+            fixture("spread", Lm, [0.0], "invariance", 0.0, 0.2) if whole else None)
         row(sec, f"window {label}: worst band spread over start", "~0" if whole else "-", f"{bs:.2f} dB",
-            "<=0.5" if whole else "-", (bs <= 0.5) if whole else None)
+            "<=0.5" if whole else "-", (bs <= 0.5) if whole else None,
+            fixture("spread", Bm, [0.0], "invariance", 0.0, 0.5) if whole else None)
 
     # C) settling after a +3 dB gain step at t0.
     t0 = 12.0
@@ -572,14 +641,22 @@ def section_averaging(loop):
     sig2 = sig * g
     fr2, starts2, N = dsp.fft_band_frames(sig2, FS, edges)
     h = N / 2 / FS                                     # frames lag real time by N/2
-    pre_b = dsp.band_db(dsp.window_mean(fr2, starts2, N, (t0 - h - loop_s) * FS, (t0 - h) * FS))
-    pre_l = dsp.integrated_lufs(sig2[int((t0 - loop_s) * FS):int(t0 * FS)], FS)
+    pre_w = [(t0 - h - loop_s) * FS, (t0 - h) * FS]
+    pre_span = [int((t0 - loop_s) * FS), int(t0 * FS)]
+    pre_b = dsp.band_db(dsp.window_mean(fr2, starts2, N, *pre_w))
+    pre_l = dsp.integrated_lufs(sig2[pre_span[0]:pre_span[1]], FS)
     W = loop_s
 
-    def err_at(t, fresh):
+    def window_at(t, fresh):
         a = t0 + h if fresh else t - h - W               # fresh: no frame may start before t0
-        b = dsp.band_db(dsp.window_mean(fr2, starts2, N, a * FS, (t - h) * FS))
-        lu = dsp.integrated_lufs(sig2[int((t0 if fresh else t - W) * FS):int(t * FS)], FS)
+        w = [a * FS, (t - h) * FS]
+        span = [int((t0 if fresh else t - W) * FS), int(t * FS)]
+        b = dsp.band_db(dsp.window_mean(fr2, starts2, N, *w))
+        lu = dsp.integrated_lufs(sig2[span[0]:span[1]], FS)
+        return b, lu, w, span
+
+    def err_at(t, fresh):
+        b, lu, _, _ = window_at(t, fresh)
         return max(np.max(np.abs(b - pre_b - 3)), abs(lu - pre_l - 3))
 
     settle = None
@@ -596,8 +673,13 @@ def section_averaging(loop):
         t = t0 + bars * 2.0 + (2 * h if bars == 4 else h)
         e = err_at(t, True)
         ok = (e <= 0.1) if bars == 4 else None
+        b, lu, w, span = window_at(t, True)
+        ms = [m("band_db_window", sig2, pre_b, n_fft=N, start=pre_w[0], end=pre_w[1]),
+              m("band_db_window", sig2, b, n_fft=N, start=w[0], end=w[1]),
+              m("integrated_lufs", sig2, pre_l, span=pre_span), m("integrated_lufs", sig2, lu, span=span)]
         row(sec, f"reset window, read after {bars} bar(s){' + 1 frame' if bars == 4 else ''}",
-            "0 err" if bars == 4 else "-", f"max err {e:.2f} dB", "<=0.1 dB" if bars == 4 else "-", ok)
+            "0 err" if bars == 4 else "-", f"max err {e:.2f} dB", "<=0.1 dB" if bars == 4 else "-", ok,
+            fixture("delta", ms, [3.0, 3.0], "analytic", -0.1, 0.1, pairs=[[0, 1], [2, 3]]) if bars == 4 else None)
 
 
 SECTIONS = [section_dynamics_stereo, section_bands, section_masking, section_averaging]
