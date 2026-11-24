@@ -5,6 +5,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -90,14 +91,21 @@ void setPlain (juce::AudioProcessor& p, const juce::String& id, float plain)
 	prm.setValueNotifyingHost (prm.convertTo0to1 (plain));
 }
 
-std::unique_ptr<juce::AudioProcessor> makeTrack (bool monoInput = false, double rate = 48000, int block = 64)
+enum class Bus
+{
+	stereo,
+	monoToStereo,
+	mono
+};
+
+std::unique_ptr<juce::AudioProcessor> makeTrack (Bus bus = Bus::stereo, double rate = 48000, int block = 64)
 {
 	std::unique_ptr<juce::AudioProcessor> p (createPluginFilter());
-	if (monoInput)
+	if (bus != Bus::stereo)
 	{
 		juce::AudioProcessor::BusesLayout layout;
 		layout.inputBuses.add (juce::AudioChannelSet::mono());
-		layout.outputBuses.add (juce::AudioChannelSet::stereo());
+		layout.outputBuses.add (bus == Bus::mono ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo());
 		REQUIRE (p->setBusesLayout (layout));
 	}
 	p->setRateAndBufferSizeDetails (rate, block);
@@ -109,18 +117,19 @@ std::unique_ptr<juce::AudioProcessor> makeTrack (bool monoInput = false, double 
 // the last output frame.
 std::pair<float, float> settle (juce::AudioProcessor& p, float left, float right, int frames = 4800)
 {
-	juce::AudioBuffer<float> buffer (2, 64);
+	juce::AudioBuffer<float> buffer (std::max (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels()), 64);
 	juce::MidiBuffer midi;
 	for (int done = 0; done < frames; done += 64)
 	{
 		for (int i = 0; i < 64; ++i)
 		{
 			buffer.setSample (0, i, left);
-			buffer.setSample (1, i, right);
+			if (buffer.getNumChannels() > 1)
+				buffer.setSample (1, i, right);
 		}
 		p.processBlock (buffer, midi);
 	}
-	return { buffer.getSample (0, 63), buffer.getSample (1, 63) };
+	return { buffer.getSample (0, 63), buffer.getSample (buffer.getNumChannels() - 1, 63) };
 }
 
 double db (double gain) { return 20 * std::log10 (gain); }
@@ -357,9 +366,42 @@ TEST_CASE ("processBlock applies level, pan and width from the host parameters")
 	}
 }
 
+TEST_CASE ("SP Track accepts stereo, mono to stereo and mono buses")
+{
+	auto track = makeTrack();
+	const auto mono = juce::AudioChannelSet::mono(), stereo = juce::AudioChannelSet::stereo();
+	auto layout = [] (juce::AudioChannelSet in, juce::AudioChannelSet out)
+	{
+		juce::AudioProcessor::BusesLayout l;
+		l.inputBuses.add (in);
+		l.outputBuses.add (out);
+		return l;
+	};
+	CHECK (track->checkBusesLayoutSupported (layout (stereo, stereo)));
+	CHECK (track->checkBusesLayoutSupported (layout (mono, stereo)));
+	CHECK (track->checkBusesLayoutSupported (layout (mono, mono)));
+	CHECK_FALSE (track->checkBusesLayoutSupported (layout (stereo, mono)));
+	CHECK_FALSE (track->checkBusesLayoutSupported (layout (juce::AudioChannelSet::create5point1(), juce::AudioChannelSet::create5point1())));
+}
+
+TEST_CASE ("A mono output ignores pan and applies level, even on a block longer than promised")
+{
+	auto track = makeTrack (Bus::mono, 48000, 64);
+	setPlain (*track, "pan", 1);
+	setPlain (*track, "level", 6);
+	settle (*track, 0.5f, 0, 4800);
+	juce::AudioBuffer<float> buffer (1, 200);
+	juce::MidiBuffer midi;
+	for (int i = 0; i < 200; ++i)
+		buffer.setSample (0, i, 0.5f);
+	track->processBlock (buffer, midi);
+	for (int i = 0; i < 200; ++i)
+		REQUIRE (db (buffer.getSample (0, i) / 0.5) == Approx (6).margin (1e-4));
+}
+
 TEST_CASE ("A mono input pans with constant power, unity on each side at centre")
 {
-	auto track = makeTrack (true);
+	auto track = makeTrack (Bus::monoToStereo);
 	REQUIRE (track->getMainBusNumInputChannels() == 1);
 	// The right channel's input is ignored on a mono bus, whatever it holds.
 	auto [l, r] = settle (*track, 0.5f, 123.0f);
@@ -377,7 +419,7 @@ TEST_CASE ("A level change ramps linearly over 20 ms")
 	for (const double rate : { 44100.0, 48000.0, 96000.0 })
 	{
 		INFO ("rate " << rate);
-		auto track = makeTrack (false, rate, 64);
+		auto track = makeTrack (Bus::stereo, rate, 64);
 		const auto ramp = static_cast<int> (std::lround (0.020 * rate));
 		settle (*track, 1.0f, 1.0f, 640);
 		setPlain (*track, "level", -12);
