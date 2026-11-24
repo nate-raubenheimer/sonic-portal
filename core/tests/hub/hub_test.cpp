@@ -338,3 +338,16 @@ TEST_CASE("A registered track's unknown or malformed line is skipped and the lin
     CHECK(r.link.closed.empty());
     CHECK(r.hub.tracks().size() == 1);
 }
+
+TEST_CASE("next_due is the next ping, or a silent link's deadline when that comes first") {
+    hub::HubConfig cfg = Rig::config();
+    cfg.heartbeat = Millis{10000};
+    Rig r(cfg);
+    REQUIRE(std::holds_alternative<Welcome>(r.say_hello(1, hello(uid(1))).body));
+    CHECK(r.hub.next_due() == Millis{10000});
+    r.clock.t = Millis{10000};
+    r.hub.tick();                                // first ping, which the track never answers
+    CHECK(r.hub.next_due() == Millis{15000});    // the link ends before the next ping is due
+    r.hub.on_line(ConnId{1}, line(Heartbeat{true, 1}));
+    CHECK(r.hub.next_due() == Millis{20000});
+}

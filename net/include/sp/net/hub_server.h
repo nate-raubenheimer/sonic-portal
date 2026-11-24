@@ -19,7 +19,8 @@ public:
 	int port() const noexcept { return port_; }
 	const hub::Hub& hub() const noexcept { return hub_; }
 
-	// Waits up to kHubTurn for socket activity, runs its callbacks, then ticks the hub.
+	// Waits for socket activity until the hub's next deadline, at most kHubTurn, runs the callbacks,
+	// then ticks the hub.
 	void turn();
 	// Turns until `stop`. Every `cpu_log_every` it appends a hub_cpu line with this thread's CPU time
 	// over that period, as a share of one core.
