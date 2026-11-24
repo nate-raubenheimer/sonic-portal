@@ -5,6 +5,7 @@
 #include "test_support.h"
 
 using namespace sp::net;
+using sp::net::test::bind_test_listener;
 using sp::net::test::pump;
 using sp::net::test::RawClient;
 using sp::net::test::Recorder;
@@ -37,10 +38,11 @@ TEST_CASE("LineReader accepts a 4 MiB line and refuses one byte more") {
 TEST_CASE("An oversized line closes the connection") {
 	Recorder handler;
 	PollLoop loop(handler);
-	auto l = Listener::bind_first_free();
+	auto l = bind_test_listener();
 	REQUIRE(l);
+	const int port = l->port();
 	loop.listen(std::move(*l));
-	RawClient client(47900);
+	RawClient client(port);
 	REQUIRE(client.connected());
 	client.write(loop, "{\"t\":\"ok\"}\n{" + std::string(kMaxLineBytes, 'x'));
 	REQUIRE(pump(loop, [&] { return !handler.closed.empty(); }));
@@ -60,10 +62,11 @@ TEST_CASE("A slow reader is dropped at 1 MiB backlog and a reader that keeps up 
 	auto run = [&](bool reads) {
 		Recorder handler;
 		PollLoop loop(handler);
-		auto l = Listener::bind_first_free();
+		auto l = bind_test_listener();
 		REQUIRE(l);
+		const int port = l->port();
 		loop.listen(std::move(*l));
-		RawClient client(47900);
+		RawClient client(port);
 		REQUIRE(client.connected());
 		REQUIRE(client.write(loop, "{\"t\":\"hello\"}\n"));
 		REQUIRE(pump(loop, [&] { return !handler.lines.empty(); }));
