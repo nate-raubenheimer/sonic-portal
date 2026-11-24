@@ -39,9 +39,9 @@ The track plugin owns the sound. The master plugin owns the conversation. Each t
 
 | Module | Contents | Depends on | Portable? | Licence |
 |---|---|---|---|---|
-| `sp-core` | `core/include/sp/*.h` types; `GuardrailEngine` (`reach`, `admit`, `check_layer`); `step()`, `verify()`, `next_action()`; `Analyzer` (LUFS, true peak, FFT bands, C2 masking); `StripProcessor` (gain, pan, M/S width, 5 biquads); JSON codecs for wire and MCP; `Hub` (registry, routing, snapshot builder); ports | C++20 std, one header-only JSON library | Yes. No JUCE, no sockets, no clock, no threads. Compiles on CI with no JUCE include path. | AGPL-3.0-or-later or MIT |
+| `sp-core` | `core/include/sp/*.h` types; `GuardrailEngine` (`reach`, `admit`, `check_layer`); `step()`, `verify()`, `next_action()`; `Analyzer` (LUFS, true peak, FFT bands, C2 masking); `StripProcessor` (gain, pan, M/S width, 5 biquads); the `rt.h` primitives (`TripleBuffer`, `EpochRequest`, `SampleRing`, `TransportCell`), header-only; JSON codecs for wire and MCP; `Hub` (registry, routing, snapshot builder); ports | C++20 std, one header-only JSON library, and vendored pocketfft (header-only, BSD-3) for the FFT | Yes. No JUCE, no sockets, no clock, no threads. Compiles on CI with no JUCE include path. | AGPL-3.0-or-later or MIT |
 | `sp-net` | `LineSocket`, `Listener`, minimal HTTP/1.1 server, discovery store, token file, `poll` loop, `Clock` | POSIX, Winsock | Per OS, thin. | AGPL-3.0-or-later or MIT |
-| `sp-juce` | `TrackProcessor`, `MasterProcessor`, editors, host-info adapters, playhead adapter, state (de)serialiser, thread ownership, the `rt.h` implementations | JUCE 8, clap-juce-extensions, `sp-core`, `sp-net` | No. This is the only code that includes JUCE. | AGPL-3.0-or-later |
+| `sp-juce` | `TrackProcessor`, `MasterProcessor`, editors, host-info adapters, playhead adapter, state (de)serialiser, thread ownership | JUCE 8, clap-juce-extensions, `sp-core`, `sp-net` | No. This is the only code that includes JUCE. | AGPL-3.0-or-later |
 | `sonic-portal-mcp` | stdio MCP bridge | `sp-net`, JSON codec | Yes. | AGPL-3.0-or-later or MIT |
 | `schemas/` | JSON Schema for the tools, the wire and discovery | none | Yes. | AGPL-3.0-or-later or MIT |
 | `sp-hub` (not in M1) | the same `Hub` class in its own process | `sp-core`, `sp-net` | Yes. | AGPL-3.0-or-later or MIT |
@@ -416,7 +416,7 @@ Fixes made while merging:
 
 ## 13. Verification output
 
-Run from `docs/architecture` on 2026-11-23 with Apple clang 21.0.0 and Node 25.8.0. Each exit code is the command's own `$?`, not a pipe's.
+Run from `docs/architecture` on 2026-11-23 with Apple clang 21.0.0 and Node 25.8.0. Each exit code is the command's own `$?`, not a pipe's. The headers and schemas have since moved to `core/include/sp/` and `schemas/`, where ctest runs the same checks as `headers.<name>` and `schemas.validate`.
 
 `validate.sh` checks every example against its schema (47 valid checks, including wire examples against the `to_hub` and `to_track` unions), checks that 13 invalid examples are rejected, and fails if any schema has no example. The invalid examples added for this design cover `sp_apply` without `based_on`, `wait_s` above 25, an `sp_apply` reply without `next_action`, a `committed` reply without `verification`, a track without `reach`, a `reach` interval that excludes 0, `hello` without `token`, a trial on the wire without its layer, and a standby discovery record with a port.
 
