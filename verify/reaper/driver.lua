@@ -125,7 +125,18 @@ function ACT.automate(s)
   reaper.Envelope_SortPoints(env)
   local count = reaper.CountEnvelopePoints(env)
   local _, value = reaper.Envelope_Evaluate(env, s.points[1][1], 48000, 0)
-  return { ok = count >= #s.points, points = count, first_value = value }
+  local _, name = reaper.TrackFX_GetParamName(track(s.track), s.slot, s.param, "")
+  return { ok = count >= #s.points, points = count, first_value = value, name = name }
+end
+
+-- TrackFX_SetNamedConfigParm, such as channel_config "1", which makes a VST3 instance mono in and out.
+-- ok when the value read back starts with the one requested (channel_config reads "1 -1 2").
+function ACT.fx_config(s)
+  local tr = track(s.track)
+  local set = reaper.TrackFX_SetNamedConfigParm(tr, s.slot, s.key, s.value)
+  local _, value = reaper.TrackFX_GetNamedConfigParm(tr, s.slot, s.key)
+  local _, inputs, outputs = reaper.TrackFX_GetIOSize(tr, s.slot)
+  return { ok = set and value:sub(1, #s.value) == s.value, value = value, inputs = inputs, outputs = outputs }
 end
 
 function ACT.save(s)
