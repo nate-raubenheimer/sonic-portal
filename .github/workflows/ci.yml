@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  core:
+    name: core-${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, os: macos-15, ctest-args: "" }
+          - { name: linux, os: ubuntu-24.04, ctest-args: "" }
+          # Windows builds sp-core and runs only the compile and grep checks.
+          - { name: windows, os: windows-2025, ctest-args: "-L static" }
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - name: Keep LF line endings so bash can run the scripts
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+
+      # Later ctest tests need Node (ajv), Python 3 and ffmpeg on macOS.
+      - uses: actions/setup-node@v7
+        if: runner.os == 'macOS'
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v7
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.13"
+      - name: Install ffmpeg
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install ffmpeg && ffmpeg -version | head -1
+
+      - name: Read runner image version
+        id: image
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+      # build/_deps holds the fetched sources and their compiled objects. The runner image is in the
+      # key, so a compiler update rebuilds them.
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: build/_deps
+          key: deps-${{ matrix.os }}-${{ steps.image.outputs.version }}-${{ hashFiles('cmake/deps.cmake') }}
+      - name: Cache npm
+        if: runner.os != 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ matrix.os }}-${{ hashFiles('schemas/validate.sh') }}
+
+      - name: Configure
+        id: configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release
+      # Runs after a failed build too, so the boundary and header checks still report.
+      - name: Test
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        run: ctest --test-dir build -C Release -V ${{ matrix.ctest-args }}
