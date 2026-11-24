@@ -1,8 +1,9 @@
-// Tiny AU host. THROWAWAY. Stand-in for Logic on Apple Silicon: with --oop, AUv2 probes load
-// via AUAudioUnit.instantiate(.loadOutOfProcess), which runs them inside Apple's AUHostingService.
-// usage: auhost [--oop] [--seconds N] [--render] spec...
-//   spec = m            -> SP Probe Master
-//          t:<name>     -> SP Probe Track, contextName = <name>
+// Tiny AU host, the stand-in for Logic on Apple Silicon: with --oop, AUv2 effects load via
+// AUAudioUnit.instantiate(.loadOutOfProcess), which runs them inside Apple's AUHostingService.
+// verify/auhost/run.sh builds and drives it. Each unit renders at 48 kHz with 512-frame blocks.
+// usage: auhost [--oop] [--seconds N] [--render] [--codes MANU:MASTER:TRACK] spec...
+//   spec = m            -> the master effect (default codes: the M0 probe, SPrt:Spm0:Spt0)
+//          t:<name>     -> the track effect, contextName = <name>
 import AVFoundation
 import AudioToolbox
 import Foundation
@@ -10,6 +11,7 @@ import Foundation
 func fourcc(_ s: String) -> OSType { s.utf8.reduce(0) { ($0 << 8) | OSType($1) } }
 
 var oop = false, seconds = 10.0, render = false
+var codes = ["SPrt", "Spm0", "Spt0"]
 var specs: [String] = []
 var it = CommandLine.arguments.dropFirst().makeIterator()
 while let a = it.next() {
@@ -17,6 +19,7 @@ while let a = it.next() {
     case "--oop": oop = true
     case "--seconds": seconds = Double(it.next()!)!
     case "--render": render = true
+    case "--codes": codes = it.next()!.split(separator: ":").map(String.init)
     default: specs.append(a)
     }
 }
@@ -28,8 +31,8 @@ var units: [AUAudioUnit] = []
 for spec in specs {
     let isMaster = spec == "m"
     let desc = AudioComponentDescription(componentType: kAudioUnitType_Effect,
-                                         componentSubType: fourcc(isMaster ? "Spm0" : "Spt0"),
-                                         componentManufacturer: fourcc("SPrt"), componentFlags: 0, componentFlagsMask: 0)
+                                         componentSubType: fourcc(isMaster ? codes[1] : codes[2]),
+                                         componentManufacturer: fourcc(codes[0]), componentFlags: 0, componentFlagsMask: 0)
     var result: AUAudioUnit?
     var done = false
     AUAudioUnit.instantiate(with: desc, options: oop ? [.loadOutOfProcess] : []) { au, err in

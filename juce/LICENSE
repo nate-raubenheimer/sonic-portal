@@ -1,0 +1,5 @@
+The code in this directory is licensed under AGPL-3.0-or-later only. See LICENSE at the repository
+root. Unlike core/, net/, the bridge and schemas/, it is not also offered under MIT, because it
+links JUCE, which this project uses under JUCE's AGPLv3 option.
+
+The plugin binaries built from it are AGPL-3.0-or-later, whatever their parts are offered under.

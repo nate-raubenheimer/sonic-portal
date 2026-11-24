@@ -1,16 +1,15 @@
 name: ci
 
+# Runs only by hand (gh workflow run ci.yml --ref <branch>), for example to check Windows. ci/local.sh
+# runs the macOS and Linux jobs on a developer's Mac and posts commit statuses instead.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
 
 defaults:
   run:
@@ -37,21 +36,23 @@ jobs:
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
 
-      # Later ctest tests need Node (ajv), Python 3 and ffmpeg on macOS.
+      # Later ctest tests need Node (ajv) and Python 3.
       - uses: actions/setup-node@v7
         if: runner.os == 'macOS'
         with:
           node-version: 24
       - uses: actions/setup-python@v7
-        if: runner.os == 'macOS'
+        if: runner.os != 'Windows'
         with:
           python-version: "3.13"
+      # The golden DSP tests (label golden) need ffmpeg and skip without it. They run on Linux only,
+      # because on macOS they add about 2 minutes, and macOS minutes cost 10 times as much.
       - name: Install ffmpeg
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-          HOMEBREW_NO_INSTALL_CLEANUP: 1
-        run: brew install ffmpeg && ffmpeg -version | head -1
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
 
       - name: Read runner image version
         id: image
@@ -72,10 +73,97 @@ jobs:
 
       - name: Configure
         id: configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=OFF
       - name: Build
         run: cmake --build build --config Release
       # Runs after a failed build too, so the boundary and header checks still report.
       - name: Test
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
         run: ctest --test-dir build -C Release -V ${{ matrix.ctest-args }}
+
+  # Builds SP Track and SP Master as VST3, AU and CLAP, installs them into the runner's user plug-in
+  # folders (SP_INSTALL_PLUGINS), and validates the VST3s with pluginval and the AUs with auval.
+  plugins-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      PLUGINVAL_URL: https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+      PLUGINVAL_SHA256: 3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read runner image version
+        id: image
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: build/_deps
+          key: plugin-deps-macos-15-${{ steps.image.outputs.version }}-${{ hashFiles('cmake/deps.cmake', 'cmake/juce.cmake') }}
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=ON
+      - name: Build
+        run: cmake --build build --config Release
+      # rt_bench drives each plugin's processor with no host and fails on any audio-thread allocation.
+      - name: Bench tests
+        run: ctest --test-dir build -C Release -L bench -V
+
+      - name: Install pluginval 1.0.4
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/pluginval.zip" "$PLUGINVAL_URL"
+          echo "$PLUGINVAL_SHA256  $RUNNER_TEMP/pluginval.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/pluginval.zip" -d "$RUNNER_TEMP"
+      - name: pluginval, strictness 5
+        run: |
+          for name in "SP Track" "SP Master"; do
+            "$RUNNER_TEMP/pluginval.app/Contents/MacOS/pluginval" --strictness-level 5 --skip-gui-tests \
+              --validate "$HOME/Library/Audio/Plug-Ins/VST3/$name.vst3"
+          done
+      - name: auval
+        run: |
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          for code in Trck Mstr; do
+            auval -v aufx "$code" Sonp | tee "$RUNNER_TEMP/auval-$code.txt"
+            grep -q "AU VALIDATION SUCCEEDED" "$RUNNER_TEMP/auval-$code.txt"
+          done
+
+  # Builds rt_bench for both plugins with RealtimeSanitizer and runs the bench tests. Apple clang
+  # rejects -fsanitize=realtime, so this job uses Homebrew LLVM 22. Any allocation, lock or blocking
+  # call inside processBlock aborts rt_bench and fails the job.
+  rtsan-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install LLVM 22
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          brew install llvm@22
+          echo "LLVM=$(brew --prefix llvm@22)/bin" >> "$GITHUB_ENV"
+      - name: Read runner image version
+        id: image
+        run: echo "version=$ImageVersion" >> "$GITHUB_OUTPUT"
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: build/_deps
+          key: rtsan-deps-macos-15-${{ steps.image.outputs.version }}-${{ hashFiles('cmake/deps.cmake', 'cmake/juce.cmake') }}
+
+      # The grep fails the job if the flags did not make an RTSan build, which would skip the RTSan test.
+      - name: Configure
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=ON -DSP_INSTALL_PLUGINS=OFF \
+            -DCMAKE_C_COMPILER="$LLVM/clang" -DCMAKE_CXX_COMPILER="$LLVM/clang++" \
+            -DCMAKE_OSX_SYSROOT="$(xcrun --show-sdk-path)" \
+            -DCMAKE_C_FLAGS=-fsanitize=realtime -DCMAKE_CXX_FLAGS=-fsanitize=realtime \
+            -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=realtime
+          grep -q "^SP_RTSAN:INTERNAL=1" build/CMakeCache.txt
+      - name: Build
+        run: cmake --build build --target rt_bench
+      - name: Bench tests
+        run: ctest --test-dir build -L bench -V
