@@ -1,7 +1,11 @@
 """Spike #5 harness: generate signals, measure, compare with references, print a pass/fail table.
 
 Run: .venv/bin/python run_all.py      (exit code 1 if any check fails)
+     --check    compare the table with results.txt instead of writing it (exit code 1 on any difference)
+     --out DIR  write the generated WAV files to DIR instead of out/
 """
+import argparse
+import difflib
 import os
 import re
 import subprocess
@@ -14,8 +18,9 @@ from scipy import signal
 import dsp
 
 FS = 48000
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
-os.makedirs(OUT, exist_ok=True)
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "out")
+RESULTS = os.path.join(HERE, "results.txt")
 ROWS = []        # (section, check, expected, measured, tol, status)
 NOTES = []       # free-form evidence lines
 
@@ -81,6 +86,7 @@ def multisine(lo, hi, ms_db, dur, fs=FS, slope=-0.5, ch=2, seed=0, rng=None):
 
 
 def write(name, x, fs=FS):
+    os.makedirs(OUT, exist_ok=True)
     p = os.path.join(OUT, name + ".wav")
     sf.write(p, x.astype(np.float32), fs, subtype="FLOAT")
     return p
@@ -597,17 +603,27 @@ def section_averaging(loop):
 SECTIONS = [section_dynamics_stereo, section_bands, section_masking, section_averaging]
 
 
-def main():
+def run():
     loop = make_loop()
     write("loop", np.tile(loop, (4, 1)))
     section_loudness(loop)
     section_true_peak(loop)
     for fn in SECTIONS:
         fn(loop)
-    report()
 
 
-def report():
+def main():
+    global OUT
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--out", default=OUT)
+    args = ap.parse_args()
+    OUT = args.out
+    run()
+    report(args.check)
+
+
+def report(check=False):
     w = [max(len(str(r[i])) for r in ROWS + [("Section", "Check", "Expected", "Measured", "Tol", "Status")])
          for i in range(6)]
     hdr = ("Section", "Check", "Expected", "Measured", "Tol", "Status")
@@ -622,7 +638,12 @@ def report():
     lines += [""] + NOTES
     text = "\n".join(lines)
     print(text)
-    with open(os.path.join(os.path.dirname(OUT), "results.txt"), "w") as fh:
+    if check:
+        with open(RESULTS) as fh:
+            diff = list(difflib.unified_diff(fh.read().splitlines(), lines, RESULTS, "this run", lineterm=""))
+        print("\n".join(diff) if diff else f"same as {RESULTS}")
+        sys.exit(1 if n_fail or diff else 0)
+    with open(RESULTS, "w") as fh:
         fh.write(text + "\n")
     sys.exit(1 if n_fail else 0)
 
