@@ -82,9 +82,41 @@ jobs:
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
         run: ctest --test-dir build -C Release -V ${{ matrix.ctest-args }}
 
+  # Decides whether plugins-macos and rtsan-macos run. They cost macOS minutes, so a pull request runs
+  # them only when its diff from the merge base touches the plugins, their build or audio-thread code,
+  # or this file. A push to main always runs them. A job skipped by its if counts as passed for a
+  # required check.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      plugins: ${{ steps.diff.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - name: List changed files
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          plugins=true
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only "$BASE...$HEAD" > "$RUNNER_TEMP/changed.txt"
+            cat "$RUNNER_TEMP/changed.txt"
+            grep -qE '^(juce/|bench/|cmake/juce\.cmake$|core/include/sp/rt\.h$|core/src/strip/|\.github/workflows/ci\.yml$)' \
+              "$RUNNER_TEMP/changed.txt" || plugins=false
+          fi
+          echo "plugins=$plugins" | tee -a "$GITHUB_OUTPUT"
+
   # Builds SP Track and SP Master as VST3, AU and CLAP, installs them into the runner's user plug-in
   # folders (SP_INSTALL_PLUGINS), and validates the VST3s with pluginval and the AUs with auval.
   plugins-macos:
+    needs: changes
+    if: needs.changes.outputs.plugins == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -133,6 +165,8 @@ jobs:
   # rejects -fsanitize=realtime, so this job uses Homebrew LLVM 22. Any allocation, lock or blocking
   # call inside processBlock aborts rt_bench and fails the job.
   rtsan-macos:
+    needs: changes
+    if: needs.changes.outputs.plugins == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     env:
