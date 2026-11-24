@@ -9,7 +9,7 @@ LOGS="$HOME/Library/Logs/SonicPortalProbe"
 CACHE="$HOME/Library/Caches/SonicPortalProbe"
 COMP="$HOME/Library/Audio/Plug-Ins/Components"
 mkdir -p build runs
-swiftc -O auhost/auhost.swift -o build/auhost 2>/dev/null || { echo "swiftc failed"; exit 1; }
+swiftc -O ../../verify/auhost/auhost.swift -o build/auhost 2>/dev/null || { echo "swiftc failed"; exit 1; }
 
 set_plist() { # set_plist <sandboxSafe true|false> <resourceUsage keep|drop>
   for R in Master Track; do
