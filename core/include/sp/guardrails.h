@@ -192,8 +192,13 @@ public:
     bool check_layer(LayerOp op, const AgentLayer& next, const AgentLayer& committed,
                      const UserParams& user) const noexcept;
 
-    // Auto gain after EQ: the dB to subtract so predicted LUFS stays put, given the track's tonal_db.
-    DbDelta predict_makeup(const AgentLayer& l, const UserParams& user, const BandArray<double>& tonal_db) const noexcept;
+    // Auto gain after EQ: the makeup offset `next` should carry so predicted LUFS stays where it was
+    // under `committed`, clamped to +-makeup_db_max. tonal_db was measured with `committed` playing, so
+    // only the EQ change from committed to next is predicted: each band's power share is spread evenly
+    // in log frequency, K-weighted (BS.1770 analog prototype) and scaled by the change in the EQ's
+    // power response (RBJ analog prototypes). Returns committed.makeup, clamped, when no EQ changes.
+    DbDelta predict_makeup(const AgentLayer& next, const AgentLayer& committed, const UserParams& user,
+                           const BandArray<double>& tonal_db) const noexcept;
 
 private:
     Limits limits_;
