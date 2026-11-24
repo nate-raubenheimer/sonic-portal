@@ -1,5 +1,7 @@
 #include "track/TrackProcessor.h"
 
+#include "common/Realtime.h"
+
 TrackProcessor::TrackProcessor()
 	: AudioProcessor (BusesProperties()
 						  .withInput ("Input", juce::AudioChannelSet::stereo())
@@ -24,7 +26,7 @@ void TrackProcessor::releaseResources()
 	log.released();
 }
 
-void TrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void TrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) SP_NONBLOCKING
 {
 	// Input and output share the buffer and the channel count, so leaving it alone passes audio through.
 	log.noteBlock (buffer.getNumSamples());
