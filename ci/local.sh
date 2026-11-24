@@ -6,7 +6,8 @@
 #
 #   core-macos     sp-core build and ctest, natively. The golden tests run on Linux only, as in CI.
 #   core-linux     the same in an Ubuntu 24.04 container on colima. Starts colima if it is not
-#                  running, and stops it afterwards only if this script started it.
+#                  running. When a run of this script started it, the last run still using it,
+#                  from any worktree, stops it.
 #   plugins-macos  the plugins, ctest -L bench, pluginval strictness 5 on the VST3s, auval on the AUs.
 #                  The build installs the bundles into ~/Library/Audio/Plug-Ins, as a normal build does.
 #   rtsan-macos    rt_bench built with Homebrew LLVM 22 and -fsanitize=realtime, then ctest -L bench.
@@ -82,9 +83,22 @@ post_status() { # <job> <state> <description>
 		-f description="$(echo "$3" | cut -c1-140)" --silent || echo "could not post local/$1"
 }
 
-started_colima=0
-stop_colima() { if [ "$started_colima" = 1 ]; then colima stop; fi; }
-trap stop_colima EXIT
+# Runs in every worktree share one colima. Each core-linux run keeps a file named after its PID in
+# colima_runs, and a run that starts colima adds a "started" marker. The run that ends last stops colima
+# if the marker is there, so no run stops it under another.
+colima_runs=$(git rev-parse --path-format=absolute --git-common-dir)/sp-local-colima
+release_colima() {
+	[ -e "$colima_runs/$$" ] || return 0
+	rm -f "$colima_runs/$$"
+	[ -e "$colima_runs/started" ] || return 0
+	local run
+	for run in "$colima_runs"/[0-9]*; do
+		[ -e "$run" ] && kill -0 "${run##*/}" 2> /dev/null && return 0
+	done
+	rm -f "$colima_runs/started"
+	colima stop
+}
+trap release_colima EXIT
 
 job_core_macos() {
 	cmake -S . -B "$out/core-macos" "${generator[@]}" -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=OFF &&
@@ -94,18 +108,24 @@ job_core_macos() {
 
 job_core_linux() {
 	command -v colima > /dev/null && command -v docker > /dev/null || { echo "needs colima and docker"; return 1; }
+	mkdir -p "$colima_runs" && touch "$colima_runs/$$" || return 1
 	if ! colima status > /dev/null 2>&1; then
+		touch "$colima_runs/started"
 		colima start || return 1
-		started_colima=1
 	fi
-	# Docker's layer cache makes this instant after the first run.
+	# colima start returns at once while another run is still starting it, so wait for the daemon.
+	for _ in $(seq 60); do docker info > /dev/null 2>&1 && break; sleep 2; done
+	# Docker's layer cache makes this instant after the first run. net.live needs curl and nc.
 	docker build -q -t sp-local-linux - <<- 'EOF' || return 1
 		FROM ubuntu:24.04
 		RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-		    ca-certificates cmake ninja-build g++ python3 python3-venv nodejs npm ffmpeg \
+		    ca-certificates cmake ninja-build g++ python3 python3-venv nodejs npm ffmpeg curl netcat-openbsd \
 		    && rm -rf /var/lib/apt/lists/*
 	EOF
-	docker run --rm -v "$root:$root" -w "$root" -v sp-local-npm:/root/.npm sp-local-linux bash -ec "
+	# rt.tsan runs under setarch -R, which calls personality(ADDR_NO_RANDOMIZE). Docker's default seccomp
+	# profile refuses that call whatever the capabilities, so the container runs without the seccomp
+	# filter. It keeps the default capabilities and is not privileged.
+	docker run --rm --security-opt seccomp=unconfined -v "$root:$root" -w "$root" -v sp-local-npm:/root/.npm sp-local-linux bash -ec "
 		cmake -S . -B $out/core-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=OFF
 		cmake --build $out/core-linux
 		ctest --test-dir $out/core-linux --output-on-failure -j4"
