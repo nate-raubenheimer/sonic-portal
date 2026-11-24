@@ -56,7 +56,8 @@ enum class ClampReason : std::uint8_t { None, Step, Cumulative, AbsoluteRange };
 //   lo = min(0, max(-s, -c - a,  L - (u + a)))
 // lo <= 0 <= hi by construction, so the interval never inverts. A user edit that pushes u + a past
 // a bound closes that side to zero and leaves the way back open. lo_why and hi_why name the term
-// that set each side, which is what an apply reply reports as `clamp`.
+// that set each side, which is what an apply reply reports as `clamp`. On a tie the more lasting
+// term is named (AbsoluteRange, then Cumulative, then Step). A non-finite a gives [0, 0].
 class DeltaRange {
 public:
     DeltaRange() = default;                       // [0, 0]: the control cannot move
@@ -184,8 +185,8 @@ public:
 
     // Track-side re-validation of a layer_set before it touches the audio path. A track never trusts
     // the hub for safety.
-    //   Trial:   every control's (next - committed) lies inside reach(user, committed), and
-    //            |next.makeup| <= makeup_db_max.
+    //   Trial:   every control's next lies in [committed + lo, committed + hi] of reach(user, committed),
+    //            and |next.makeup| <= makeup_db_max. A layer built as committed + clamp(delta) passes.
     //   Restore: every offset lies inside its cumulative limit (a checkpoint may be many steps away).
     //   Commit, Rollback: carry no layer, always pass.
     bool check_layer(LayerOp op, const AgentLayer& next, const AgentLayer& committed,
