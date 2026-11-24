@@ -1,0 +1,4 @@
+# Evidence from verify/reaper/run.sh and verify/auhost/run.sh, the pink-noise fixture, and the AU host binary.
+runs/
+auhost/build/
+__pycache__/
