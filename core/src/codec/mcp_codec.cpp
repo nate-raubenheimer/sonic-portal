@@ -552,16 +552,18 @@ ApplyResponse read_apply_response(const json& j) {
     if ((status == 0) != j.contains("rejection")) bad("rejection is present iff status is rejected");
     const auto baseline = optional_field<SnapshotId>(j, "baseline_snapshot_id", snapshot_id);
     const std::string_view s = kApplyStatus[static_cast<std::size_t>(status)];
-    ApplyResponse::Outcome outcome;
-    switch (status) {
-        case 0: outcome = ApplyResponse::Rejected{enumerated<Rejection>(j, "rejection", kRejection), baseline}; break;
-        case 1: outcome = ApplyResponse::DryRun{baseline}; break;
-        case 2: outcome = ApplyResponse::Committed{trial_ref(j), required(verified(j), s)}; break;
-        case 3: outcome = ApplyResponse::RolledBack{trial_ref(j), verified(j)}; break;
-        case 4: outcome = ApplyResponse::AwaitingDecision{trial_ref(j), required(verified(j), s)}; break;
-        case 5: outcome = ApplyResponse::Settling{trial_ref(j)}; break;
-        default: outcome = ApplyResponse::WaitingForPlayback{trial_ref(j)}; break;
-    }
+    // Built in one expression: GCC does not see the nested alternatives as default constructible.
+    auto outcome = [&]() -> ApplyResponse::Outcome {
+        switch (status) {
+            case 0: return ApplyResponse::Rejected{enumerated<Rejection>(j, "rejection", kRejection), baseline};
+            case 1: return ApplyResponse::DryRun{baseline};
+            case 2: return ApplyResponse::Committed{trial_ref(j), required(verified(j), s)};
+            case 3: return ApplyResponse::RolledBack{trial_ref(j), verified(j)};
+            case 4: return ApplyResponse::AwaitingDecision{trial_ref(j), required(verified(j), s)};
+            case 5: return ApplyResponse::Settling{trial_ref(j)};
+            default: return ApplyResponse::WaitingForPlayback{trial_ref(j)};
+        }
+    }();
     const Common c = common(j);
     return {std::move(outcome), items(j, "moves", move_outcome), c.phase, c.next, c.prompt, budget(j)};
 }
