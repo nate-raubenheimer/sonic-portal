@@ -6,7 +6,7 @@
 #   examples/invalid/...                  -> must be REJECTED
 # Wire examples are also checked against the to_hub or to_track union. Exits non-zero on any failure.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 AJV=(npx --yes -p ajv-cli@5 -p ajv-formats@2 ajv validate --spec=draft2020 -c ajv-formats)
 TO_HUB="hello track_state layer_ack window_result window_abort heartbeat"
 TO_TRACK="welcome reject layer_set window_arm window_cancel agent_enable bye heartbeat"
