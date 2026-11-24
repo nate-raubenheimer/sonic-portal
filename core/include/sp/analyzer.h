@@ -4,7 +4,9 @@
 #pragma once
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 #include "sp/telemetry.h"
 
@@ -77,13 +79,63 @@ private:
     float peak_ = 0.0f;
 };
 
+// Phase correlation, width and balance, each from sums over the whole window. Balance K-weights each channel.
+class Stereo {
+public:
+    explicit Stereo(double sample_rate);
+    void push(const float* left, const float* right, std::size_t n) noexcept;
+    std::optional<double> correlation() const;  // nullopt when a channel is silent
+    double width_db() const;                    // 10 log10(sum S^2 / sum M^2), M = (L+R)/2, S = (L-R)/2
+    double balance_db() const;                  // R minus L K-weighted energy
+
+private:
+    std::array<KWeighting, 2> filters_;
+    double ll_ = 0, rr_ = 0, lr_ = 0;           // sums of L^2, R^2 and L*R
+    double mm_ = 0, ss_ = 0;                    // sums of M^2 and S^2
+    double kl_ = 0, kr_ = 0;                    // sums of K-weighted L^2 and R^2
+};
+
+// Band power by FFT. A periodic Hann window of fft_size() points (16384 at 48 kHz, scaled with the rate to
+// keep bins near 2.9 Hz), hop fft_size()/4, and only complete frames. Each bin belongs to the one band that
+// holds its centre frequency, lo <= f < hi. A frame's one-sided bin powers are scaled so that they sum to the
+// frame's mean square, averaged over both channels.
+class Bands {
+public:
+    explicit Bands(double sample_rate);
+    Bands(Bands&&) noexcept;
+    Bands& operator=(Bands&&) noexcept;
+    ~Bands();
+    void push(const float* left, const float* right, std::size_t n);
+    // dBFS on the AES17 scale (a full-scale sine reads 0) of each band's power mean over frames.
+    BandArray<double> bands_db() const;
+    // Each band's power over the total power of the 7 bands, in dB, so a gain change leaves it unchanged.
+    BandArray<double> tonal_db() const;
+    std::size_t fft_size() const noexcept { return n_; }
+
+private:
+    struct Fft;
+    void frame();
+    BandArray<double> powers() const;           // all zero before the first frame
+    std::size_t n_, hop_;
+    std::vector<double> window_;
+    double scale_;                              // bin power to mean square, for one channel of two
+    std::array<std::pair<std::size_t, std::size_t>, kBands> bins_; // [first, last) per band
+    std::array<std::vector<float>, 2> history_; // the last n_ samples, oldest at pos_
+    std::size_t pos_ = 0;
+    std::size_t until_frame_;
+    std::vector<double> work_;
+    std::unique_ptr<Fft> fft_;
+    BandArray<double> sum_{};
+    std::size_t frames_ = 0;
+};
+
 } // namespace analyzer_detail
 
 class Analyzer {
 public:
     explicit Analyzer(double sample_rate);   // sample_rate >= 8000
     void push(const float* left, const float* right, std::size_t n);
-    // Fills lufs, true_peak_db and crest_factor_db. The other fields keep their defaults.
+    // Fills every field. bands_db and tonal_db are floored at -120, so they read -120 before the first FFT frame.
     Metrics metrics() const;
     // Short-term loudness (3 s, ungated) of the window ending at each 100 ms step, from 3 s on.
     std::vector<double> short_term_lufs() const;
@@ -91,6 +143,8 @@ public:
 private:
     analyzer_detail::Loudness loudness_;
     analyzer_detail::TruePeak true_peak_;
+    analyzer_detail::Stereo stereo_;
+    analyzer_detail::Bands bands_;
 };
 
 } // namespace sp

@@ -1,5 +1,5 @@
 // sp-analyze <file.wav>: prints the Analyzer's metrics for a stereo WAV file as JSON, so a real render can
-// be checked against other meters. Reads PCM 16, 24 and 32 bit, and float 32 and 64 bit.
+// be checked against other meters and the oracle. Reads PCM 16, 24 and 32 bit, and float 32 and 64 bit.
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -116,13 +116,24 @@ int main(int argc, char** argv) {
     sp::Analyzer analyzer(wav->sample_rate);
     analyzer.push(wav->left.data(), wav->right.data(), wav->left.size());
     const sp::Metrics m = analyzer.metrics();
-    const nlohmann::json out{
+    using Json = nlohmann::ordered_json;     // keys in the order written
+    Json bands, tonal;
+    for (int b = 0; b < sp::kBands; ++b) {
+        bands[sp::kBandNames[b]] = m.bands_db[b];
+        tonal[sp::kBandNames[b]] = m.tonal_db[b];
+    }
+    const Json out{
         {"file", argv[1]},
         {"sample_rate", wav->sample_rate},
         {"seconds", static_cast<double>(wav->left.size()) / wav->sample_rate},
         {"lufs", m.lufs},
         {"true_peak_db", m.true_peak_db},
         {"crest_factor_db", m.crest_factor_db},
+        {"phase_correlation", m.phase_correlation ? Json(*m.phase_correlation) : Json()},
+        {"stereo_width_db", m.stereo_width_db},
+        {"balance_db", m.balance_db},
+        {"bands_db", bands},
+        {"tonal_db", tonal},
     };
     std::printf("%s\n", out.dump(1).c_str());
     return 0;
