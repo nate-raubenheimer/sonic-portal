@@ -6,6 +6,8 @@
 #include "test_support.h"
 
 using namespace sp::net;
+using sp::net::test::bind_test_listener;
+using sp::net::test::last_test_port;
 using sp::net::test::pump;
 using sp::net::test::RawClient;
 using sp::net::test::Recorder;
@@ -30,13 +32,14 @@ TEST_CASE("A connector sends lines queued before it connects and reads the echo"
 	Recorder server;
 	server.echo = true;
 	PollLoop hub(server);
-	auto l = Listener::bind_first_free();
+	auto l = bind_test_listener();
 	REQUIRE(l);
+	const int port = l->port();
 	hub.listen(std::move(*l));
 
 	Recorder client;
 	PollLoop track(client);
-	sp::ConnId c = track.connect(47900);
+	sp::ConnId c = track.connect(port);
 	track.send_line(c, "{\"t\":\"hello\"}");
 	track.send_line(c, "{\"t\":\"track_state\"}");
 	REQUIRE(pump(track, [&] {
@@ -55,7 +58,7 @@ TEST_CASE("A connector sends lines queued before it connects and reads the echo"
 TEST_CASE("A connect to a port with no listener fails with on_closed(ConnectFailed)") {
 	Recorder client;
 	PollLoop track(client);
-	sp::ConnId c = track.connect(kLastPort);
+	sp::ConnId c = track.connect(last_test_port());
 	track.send_line(c, "{\"t\":\"hello\"}");
 	REQUIRE(pump(track, [&] { return !client.closed.empty(); }));
 	CHECK(client.closed[0] == std::pair{c, CloseReason::ConnectFailed});
@@ -65,18 +68,19 @@ TEST_CASE("A connect to a port with no listener fails with on_closed(ConnectFail
 TEST_CASE("A peer that disconnects raises on_closed(PeerClosed) once, and close() raises nothing") {
 	Recorder handler;
 	PollLoop loop(handler);
-	auto l = Listener::bind_first_free();
+	auto l = bind_test_listener();
 	REQUIRE(l);
+	const int port = l->port();
 	loop.listen(std::move(*l));
 	{
-		RawClient leaves(47900);
+		RawClient leaves(port);
 		REQUIRE(leaves.write(loop, "{\"t\":\"hello\"}\n"));
 		REQUIRE(pump(loop, [&] { return handler.lines.size() == 1; }));
 	}
 	REQUIRE(pump(loop, [&] { return !handler.closed.empty(); }));
 	CHECK(handler.closed[0] == std::pair{handler.lines[0].first, CloseReason::PeerClosed});
 
-	RawClient stays(47900);
+	RawClient stays(port);
 	REQUIRE(stays.write(loop, "{\"t\":\"hello\"}\n"));
 	REQUIRE(pump(loop, [&] { return handler.lines.size() == 2; }));
 	loop.close(handler.lines[1].first);
