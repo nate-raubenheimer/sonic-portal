@@ -1,6 +1,6 @@
 // bench-analyzer: analysis-thread CPU per second of 48 kHz stereo audio, pushed in random blocks of 15 to
 // 512 samples. Times the full Analyzer and each of its parts, interleaved, 5 runs each, as thread CPU time.
-// Exits 1 when the full Analyzer's median is above the limit (P19: 1.2% of one core).
+// Exits 1 when the full Analyzer's median is above the limit (P20: 2% of one core).
 #include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -20,7 +20,7 @@ namespace {
 constexpr double kRate = 48000.0;
 constexpr double kSeconds = 60.0;
 constexpr int kRuns = 5;
-constexpr double kLimitPercent = 1.2;
+constexpr double kLimitPercent = 2.0;
 
 double thread_cpu_seconds() {
 #ifdef _WIN32
@@ -83,7 +83,9 @@ int main() {
     const Signal s = make_signal();
     std::vector<Case> cases{
         {"Analyzer", [](const Signal& sig, double& sink) {
-             return run(sig, sp::Analyzer(kRate), [](const sp::Analyzer& a) { return a.metrics().crest_factor_db; }, sink);
+             return run(sig, sp::Analyzer(kRate), [](const sp::Analyzer& a) {
+                 return a.metrics().crest_factor_db + static_cast<double>(a.cells().data().back());
+             }, sink);
          }, {}},
         {"Loudness", [](const Signal& sig, double& sink) {
              return run(sig, d::Loudness(kRate), [](const d::Loudness& l) { return l.integrated_lufs(); }, sink);
@@ -96,6 +98,10 @@ int main() {
          }, {}},
         {"Bands", [](const Signal& sig, double& sink) {
              return run(sig, d::Bands(kRate), [](const d::Bands& b) { return b.tonal_db()[0]; }, sink);
+         }, {}},
+        {"Cells", [](const Signal& sig, double& sink) {
+             return run(sig, d::Spectrum(kRate, d::fft_points(kRate, 4096), d::cell_edges_hz(), sp::kWholeInput),
+                        [](const d::Spectrum& c) { return c.rows().back(); }, sink);
          }, {}},
     };
     double sink = 0;

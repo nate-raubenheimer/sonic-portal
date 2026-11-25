@@ -65,8 +65,9 @@ TEST_CASE("the block size does not change the stereo metrics") {
 
 // Runs as analyzer.golden, after golden.export writes the fixtures (core/tests/analyzer/tests.cmake).
 TEST_CASE("every Stereo golden entry holds in C++", "[.golden]") {
-    const int entries = golden::check_section("Stereo", [](const sp::Analyzer& a, const golden::json& m) {
-        const sp::Metrics x = a.metrics();
+    const int entries = golden::check_section("Stereo", [](const golden::Stereo& s, const golden::json& m) {
+        REQUIRE(m["span"].is_null());
+        const sp::Metrics x = golden::analyze(s).metrics();
         const std::string metric = m["metric"];
         if (metric == "phase_correlation") return golden::Value{x.phase_correlation};
         if (metric == "stereo_width_db") return golden::Value{x.stereo_width_db};
