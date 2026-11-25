@@ -1,4 +1,4 @@
-# The codec test reads the schema examples and writes what it serialized from each one to codec_out/.
+# The codec tests read the schema examples and write what they serialized from each one to codec_out/
 set(schemas_dir ${PROJECT_SOURCE_DIR}/schemas)
 set(codec_out ${CMAKE_CURRENT_BINARY_DIR}/codec_out)
 target_compile_definitions(test-codec PRIVATE SP_SCHEMAS_DIR="${schemas_dir}" SP_CODEC_OUT_DIR="${codec_out}")
@@ -33,4 +33,15 @@ foreach(example IN LISTS wire_examples)
 		add_test(NAME codec.schema.${name}.${check} COMMAND ${ajv} -s ${schema} ${refs} -d ${codec_out}/${file})
 		set_tests_properties(codec.schema.${name}.${check} PROPERTIES FIXTURES_REQUIRED codec_out)
 	endforeach()
+endforeach()
+
+# Each serialized tools example must pass its schema in schemas/tools/, which refers only to defs.json.
+file(GLOB tool_examples CONFIGURE_DEPENDS ${schemas_dir}/examples/tools.*.json)
+foreach(example IN LISTS tool_examples)
+	cmake_path(GET example FILENAME file)
+	cmake_path(GET example STEM LAST_ONLY name)
+	string(REGEX REPLACE "^tools\\.([a-z_]+\\.(input|output)).*$" "\\1" schema ${name})
+	add_test(NAME codec.schema.${name}
+		COMMAND ${ajv} -s ${schemas_dir}/tools/${schema}.json -r ${schemas_dir}/defs.json -d ${codec_out}/${file})
+	set_tests_properties(codec.schema.${name} PROPERTIES FIXTURES_REQUIRED codec_out)
 endforeach()
