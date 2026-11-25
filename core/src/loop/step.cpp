@@ -12,7 +12,7 @@ LoopState start_baseline(LoopModel& m, const LoopConfig& cfg, std::optional<std:
 	const auto spec = plan_window(m.transport, cfg, WindowId{m.next_window}, loops);
 	if (!spec) return WaitingForPlayback{WaitReason::NotPlaying, std::nullopt, loops};
 	++m.next_window;
-	fx.push_back(FxArmWindow{*spec});
+	fx.emplace_back(FxArmWindow{*spec});
 	MeasureProgress progress{};
 	progress.window = spec->id;
 	return MeasuringBaseline{*spec, progress};
@@ -20,7 +20,7 @@ LoopState start_baseline(LoopModel& m, const LoopConfig& cfg, std::optional<std:
 
 LoopState restart_baseline(LoopModel& m, const LoopConfig& cfg, const MeasuringBaseline& measuring,
                            std::vector<Effect>& fx) {
-	fx.push_back(FxCancelWindow{measuring.spec.id});
+	fx.emplace_back(FxCancelWindow{measuring.spec.id});
 	return start_baseline(m, cfg, measuring.spec.loops, fx);
 }
 
@@ -30,7 +30,7 @@ void complete(LoopModel& m, std::vector<Effect>& fx, Done done) {
 	std::vector<ParkedCall> kept;
 	for (const auto& p : m.parked) {
 		if (done(p))
-			fx.push_back(FxCompleteCall{p.call});
+			fx.emplace_back(FxCompleteCall{p.call});
 		else
 			kept.push_back(p);
 	}
