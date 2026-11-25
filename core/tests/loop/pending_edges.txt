@@ -1,0 +1,30 @@
+# Edges of the loop diagram (docs/architecture/README.md section 7) that no step() test covers yet.
+# P14 removes the measure edges, P15 the trial edges and P16 the interruption edges.
+# edge_coverage.py fails on a stale line.
+
+# Measure path (P14)
+Idle->WaitingForPlayback
+Idle->MeasuringBaseline
+WaitingForPlayback->MeasuringBaseline
+MeasuringBaseline->Ready
+MeasuringBaseline->WaitingForPlayback
+
+# Trial path (P15)
+Ready->Applying
+Applying->Settling
+Applying->RollingBack
+Settling->Committing
+Settling->AwaitingDecision
+Settling->RollingBack
+AwaitingDecision->Committing
+AwaitingDecision->RollingBack
+Committing->Ready
+RollingBack->Ready
+
+# Interruptions and human controls (P16)
+WaitingForPlayback->Settling
+Settling->WaitingForPlayback
+Ready->Idle
+Ready->Paused
+Paused->Ready
+Idle->Faulted
