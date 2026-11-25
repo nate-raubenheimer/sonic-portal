@@ -29,9 +29,10 @@ public:
 	// Logs the smallest and largest block since the last report, then "release".
 	void released();
 	void noteBlock (int numSamples) noexcept;
+	// One event line: ts, ev, id, then `fields`.
+	void write (const char* event, juce::DynamicObject::Ptr fields = nullptr);
 
 private:
-	void write (const char* event, juce::DynamicObject::Ptr fields = nullptr);
 	void reportBlocks();
 
 	juce::File file;
