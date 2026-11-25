@@ -1,0 +1,34 @@
+Forward the host's raw clap_track_info to the processor. The wrapper maps only the name and colour
+into juce::AudioProcessor::TrackProperties and drops the IS_FOR_MASTER, IS_FOR_BUS and
+IS_FOR_RETURN_TRACK flags, which SP Track uses to pre-fill its role. cmake/juce.cmake applies this.
+
+diff --git a/include/clap-juce-extensions/clap-juce-extensions.h b/include/clap-juce-extensions/clap-juce-extensions.h
+--- a/include/clap-juce-extensions/clap-juce-extensions.h
++++ b/include/clap-juce-extensions/clap-juce-extensions.h
+@@ -292,6 +292,13 @@
+             suggestRemoteControlsPageSignal(pageID);
+     }
+
++    /*
++     * The host's track info as it arrived, called on the main thread just before the wrapper
++     * calls updateTrackProperties(). TrackProperties carries only the name and colour, so this is
++     * the one place to read CLAP_TRACK_INFO_IS_FOR_MASTER, _IS_FOR_BUS and _IS_FOR_RETURN_TRACK.
++     */
++    virtual void trackInfoReceived(const clap_track_info & /*info*/) noexcept {}
++
+     /** If your plugin supports preset load, then override this method to return true. */
+     virtual bool supportsPresetLoad() const noexcept { return false; }
+
+diff --git a/src/wrapper/clap-juce-wrapper.cpp b/src/wrapper/clap-juce-wrapper.cpp
+--- a/src/wrapper/clap-juce-wrapper.cpp
++++ b/src/wrapper/clap-juce-wrapper.cpp
+@@ -1220,6 +1220,9 @@
+         clap_track_info clapTrackInfo{};
+         if (_host.trackInfoGet(&clapTrackInfo))
+         {
++            if (processorAsClapExtensions)
++                processorAsClapExtensions->trackInfoReceived(clapTrackInfo);
++
+             juce::AudioProcessor::TrackProperties juceTrackInfo{};
+
+             if (clapTrackInfo.flags & CLAP_TRACK_INFO_HAS_TRACK_NAME)

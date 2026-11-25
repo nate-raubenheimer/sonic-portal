@@ -12,10 +12,14 @@ FetchContent_Declare(JUCE
 
 # clap-juce-extensions at 3837f4a (2026-11-17, clap 1.2.10). A git checkout, because GitHub's
 # archive leaves out the clap and clap-helpers submodules. The commit pins both submodule SHAs.
+# The patch forwards the raw CLAP track info, whose role flags the stock wrapper drops. FetchContent
+# can rerun the patch step on an already patched tree, so it applies only when not yet applied.
+set(sp_clap_patch ${CMAKE_CURRENT_LIST_DIR}/patches/clap-juce-extensions-track-flags.patch)
 FetchContent_Declare(clap_juce_extensions
 	GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
 	GIT_TAG 3837f4a6ed2ab0ba46aba69ae5b7041c7c64ce74
 	GIT_SUBMODULES_RECURSE TRUE
+	PATCH_COMMAND git apply --reverse --check ${sp_clap_patch} 2> /dev/null || git apply ${sp_clap_patch}
 	SYSTEM
 	EXCLUDE_FROM_ALL)
 
