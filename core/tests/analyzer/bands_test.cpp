@@ -79,8 +79,9 @@ TEST_CASE("the block size does not change the band metrics") {
 
 // Runs as analyzer.golden, after golden.export writes the fixtures (core/tests/analyzer/tests.cmake).
 TEST_CASE("every Bands golden entry holds in C++", "[.golden]") {
-    const int entries = golden::check_section("Bands", [](const sp::Analyzer& a, const golden::json& m) {
-        const sp::Metrics x = a.metrics();
+    const int entries = golden::check_section("Bands", [](const golden::Stereo& s, const golden::json& m) {
+        REQUIRE(m["span"].is_null());
+        const sp::Metrics x = golden::analyze(s).metrics();
         const std::string metric = m["metric"];
         golden::Value v;
         if (metric == "band_db" && m["params"].contains("band")) {
