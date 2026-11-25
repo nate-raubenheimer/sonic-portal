@@ -187,8 +187,9 @@ struct EvTrackLost      { TrackUid track; };
 struct EvUserContinue   {};                // master UI button: clears Paused and the iteration counter
 struct EvUserHold       {};                // master UI button: roll back any trial and pause
 struct EvTick           { Millis now; };   // drives ack timeouts, the lease and parked-call deadlines
+struct EvCallDropped    { CallId call; };  // the MCP client hung up: forget the parked call, change nothing else
 using Event = std::variant<EvTransport, EvMeasure, EvApply, EvResolve, EvLayerAck, EvProgress, EvSnapshot,
-                           EvWindowAborted, EvTrackLost, EvUserContinue, EvUserHold, EvTick>;
+                           EvWindowAborted, EvTrackLost, EvUserContinue, EvUserHold, EvTick, EvCallDropped>;
 
 struct FxSendLayer   { TrackId track; LayerOp op{}; TrialId trial{}; AgentLayer layer{}; Millis ramp{}; };
 struct FxArmWindow   { WindowSpec spec; };
@@ -207,7 +208,8 @@ struct Transition { LoopModel next; std::vector<Effect> effects; };
 // On EvSnapshot in Settling it calls verify() and follows disposition(): Commit sends layer_set commit
 // and enters Committing (then Ready with baseline = after); Rollback enters RollingBack; AskAgent
 // enters AwaitingDecision with a lease. A parked Apply call is completed when the loop reaches Ready,
-// AwaitingDecision, WaitingForPlayback or Paused, or at its deadline.
+// AwaitingDecision, WaitingForPlayback or Paused, or at its deadline. A parked Measure call is
+// completed when the loop reaches Ready or WaitingForPlayback, or at its deadline.
 Transition step(LoopModel model, const Event& ev, const LoopConfig& cfg);
 
 // Compares the trial's baseline with the post-move snapshot. Pure.
