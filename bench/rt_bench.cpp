@@ -5,6 +5,11 @@
 // processor, prepares it for stereo, runs warm-up blocks, then times each processBlock call on pink
 // noise. It prints one JSON line per config to stdout and exits 1 if any processBlock call allocated.
 //
+// Before every block it moves each continuous parameter between 30% and 70% of its range, as host
+// automation would, so a plugin that smooths its parameters is timed with every ramp restarting on
+// every block. Booleans such as bypass stay put. The move happens outside the timed region, the way a
+// host wrapper writes parameters before it calls processBlock. "automated" counts the parameters moved.
+//
 //   rt_bench_<plugin> [--blocks N] [--warmup N] [--processor plugin|alloc]
 //
 // --processor alloc swaps in a test processor that allocates on every block, to prove the counter and
@@ -161,6 +166,10 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 	juce::AudioBuffer<float> buffer (channels, config.block);
 	juce::MidiBuffer midi;
 	std::vector<Clock::duration> times (static_cast<std::size_t> (options.blocks));
+	std::vector<juce::AudioProcessorParameter*> automated;
+	for (auto* param : processor->getParameters())
+		if (! param->isBoolean())
+			automated.push_back (param);
 
 	const auto before = sp::bench::audioAllocations.load();
 	int offset = 0;
@@ -171,6 +180,8 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 		for (int ch = 0; ch < channels; ++ch)
 			buffer.copyFrom (ch, 0, noise[static_cast<std::size_t> (ch)].data() + offset, config.block);
 		offset += config.block;
+		for (auto* param : automated)
+			param->setValue (i % 2 == 0 ? 0.3f : 0.7f);
 
 		sp::bench::onAudioThread = true;
 		const auto t0 = Clock::now();
@@ -188,11 +199,11 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 		total += t;
 	std::sort (times.begin(), times.end());
 	std::printf ("{\"plugin\":\"%s\",\"rate\":%g,\"block\":%d,\"blocks\":%d,\"mean_us\":%.4f,\"p50_us\":%.4f,"
-				 "\"p99_us\":%.4f,\"p999_us\":%.4f,\"max_us\":%.4f,\"allocs\":%llu,\"tick_us\":%.4f,\"timer_us\":%.4f}\n",
+				 "\"p99_us\":%.4f,\"p999_us\":%.4f,\"max_us\":%.4f,\"allocs\":%llu,\"automated\":%zu,\"tick_us\":%.4f,\"timer_us\":%.4f}\n",
 				 processor->getName().toRawUTF8(), config.rate, config.block, options.blocks,
 				 micros (total) / options.blocks, percentile (times, 0.5), percentile (times, 0.99),
 				 percentile (times, 0.999), micros (times.back()), static_cast<unsigned long long> (allocations),
-				 floor.tickMicros, floor.timerMicros);
+				 automated.size(), floor.tickMicros, floor.timerMicros);
 	std::fflush (stdout);
 	return allocations;
 }

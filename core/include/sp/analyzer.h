@@ -1,9 +1,10 @@
-// Analyzer: per-track metrics over one window of stereo audio, to the spike #5 definitions in
-// docs/spikes/05-telemetry-dsp.md. Audio arrives in blocks of any size, and the block size never changes a
+// Analyzer: per-track metrics and masking cells over one window of stereo audio, to the spike #5 definitions
+// in docs/spikes/05-telemetry-dsp.md. Audio arrives in blocks of any size, and the block size never changes a
 // result. Runs on the analysis thread (or inline in offline render), never in a real-time callback.
 #pragma once
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -11,6 +12,9 @@
 #include "sp/telemetry.h"
 
 namespace sp {
+
+// A window length that never ends, so every pushed sample counts, as when sp-analyze reads a whole file.
+inline constexpr std::size_t kWholeInput = std::numeric_limits<std::size_t>::max();
 
 namespace analyzer_detail {
 
@@ -95,56 +99,101 @@ private:
     double kl_ = 0, kr_ = 0;                    // sums of K-weighted L^2 and R^2
 };
 
-// Band power by FFT. A periodic Hann window of fft_size() points (16384 at 48 kHz, scaled with the rate to
-// keep bins near 2.9 Hz), hop fft_size()/4, and only complete frames. Each bin belongs to the one band that
-// holds its centre frequency, lo <= f < hi. A frame's one-sided bin powers are scaled so that they sum to the
-// frame's mean square, averaged over both channels.
-class Bands {
+inline constexpr std::array<std::pair<double, double>, kBands> kBandEdgesHz{
+    {{20, 60}, {60, 250}, {250, 500}, {500, 2000}, {2000, 4000}, {4000, 8000}, {8000, 20000}}};
+
+// FFT points for a frame of `points_at_48k` at 48 kHz: the nearest power of two that keeps the bin width.
+std::size_t fft_points(double sample_rate, std::size_t points_at_48k);
+
+// Power per group of bins, frame by frame. A periodic Hann window of size() points, hop size()/4, and only
+// complete frames. Frames start at the first pushed sample, and a frame counts only when it starts before
+// `window` samples. A frame's one-sided bin powers are scaled so that they sum to the frame's mean square,
+// averaged over both channels. Each bin belongs to the one group that holds its centre frequency, lo <= f < hi,
+// so a group too narrow to hold a bin reads 0.
+class Spectrum {
 public:
-    explicit Bands(double sample_rate);
-    Bands(Bands&&) noexcept;
-    Bands& operator=(Bands&&) noexcept;
-    ~Bands();
+    Spectrum(double sample_rate, std::size_t points, const std::vector<std::pair<double, double>>& groups_hz,
+             std::size_t window);
+    Spectrum(Spectrum&&) noexcept;
+    Spectrum& operator=(Spectrum&&) noexcept;
+    ~Spectrum();
     void push(const float* left, const float* right, std::size_t n);
-    // dBFS on the AES17 scale (a full-scale sine reads 0) of each band's power mean over frames.
-    BandArray<double> bands_db() const;
-    // Each band's power over the total power of the 7 bands, in dB, so a gain change leaves it unchanged.
-    BandArray<double> tonal_db() const;
-    std::size_t fft_size() const noexcept { return n_; }
+    std::size_t size() const noexcept { return n_; }
+    std::size_t groups() const noexcept { return bins_.size(); }
+    std::size_t frames() const noexcept { return rows_.size() / bins_.size(); }
+    const std::vector<double>& rows() const noexcept { return rows_; } // frames() x groups(), row major
 
 private:
     struct Fft;
     void frame();
-    BandArray<double> powers() const;           // all zero before the first frame
     std::size_t n_, hop_;
-    std::vector<double> window_;
+    std::vector<double> hann_;
     double scale_;                              // bin power to mean square, for one channel of two
-    std::array<std::pair<std::size_t, std::size_t>, kBands> bins_; // [first, last) per band
+    std::vector<std::pair<std::size_t, std::size_t>> bins_; // [first, last) per group
     std::array<std::vector<float>, 2> history_; // the last n_ samples, oldest at pos_
     std::size_t pos_ = 0;
     std::size_t until_frame_;
+    std::size_t frames_left_;                   // frames that still start inside the window
     std::vector<double> work_;
     std::unique_ptr<Fft> fft_;
-    BandArray<double> sum_{};
-    std::size_t frames_ = 0;
+    std::vector<double> rows_;
 };
+
+// The 7 bands from a Spectrum of fft_size() points (16384 at 48 kHz, scaled with the rate to keep bins near
+// 2.9 Hz), each the power mean over the frames.
+class Bands {
+public:
+    explicit Bands(double sample_rate, std::size_t window = kWholeInput);
+    void push(const float* left, const float* right, std::size_t n) { spectrum_.push(left, right, n); }
+    // dBFS on the AES17 scale (a full-scale sine reads 0) of each band's power mean over frames.
+    BandArray<double> bands_db() const;
+    // Each band's power over the total power of the 7 bands, in dB, so a gain change leaves it unchanged.
+    BandArray<double> tonal_db() const;
+    std::size_t fft_size() const noexcept { return spectrum_.size(); }
+
+private:
+    BandArray<double> powers() const;           // all zero before the first frame
+    Spectrum spectrum_;
+};
+
+// The masking cells: each band split into round(3 log2(hi/lo)) log-spaced parts of about 1/3 octave, which
+// gives 5, 6, 3, 6, 3, 3 and 4. A band's edges are lo * (hi/lo)^(i/n) for i = 0..n.
+std::vector<std::pair<double, double>> cell_edges_hz();
 
 } // namespace analyzer_detail
 
+// One window of `window` samples that opens on the first sample pushed. Loudness, true peak and the stereo
+// metrics take exactly the window's samples. FFT frames start on the window's first sample and count when they
+// start inside it, so each frame's centre lies in the window delayed by half a frame and no frame holds audio
+// from before the window opened. The window settles once it holds the window plus one band frame. By then the
+// last band frame is complete, and samples pushed after that change nothing.
 class Analyzer {
 public:
-    explicit Analyzer(double sample_rate);   // sample_rate >= 8000
+    explicit Analyzer(double sample_rate, std::size_t window = kWholeInput); // sample_rate >= 8000
+    // Opens a new window on the next pushed sample, exactly as a newly constructed Analyzer would. For a window
+    // that starts inside a block, push the block's samples before the start, reset(), then push the rest.
+    void reset(std::size_t window);
     void push(const float* left, const float* right, std::size_t n);
+    // The window plus one band frame has been pushed. Never true for kWholeInput.
+    bool settled() const noexcept;
     // Fills every field. bands_db and tonal_db are floored at -120, so they read -120 before the first FFT frame.
     Metrics metrics() const;
+    // One row of kCells channel-averaged mean squares per frame of cell_fft_size() points, hop a quarter of that:
+    // WindowSpec's cell_n and cell_hop, 4096 and 1024 at 44.1 and 48 kHz. Frame i starts i hops into the window.
+    CellMatrix cells() const;
+    std::size_t cell_fft_size() const noexcept { return cells_.size(); }
     // Short-term loudness (3 s, ungated) of the window ending at each 100 ms step, from 3 s on.
     std::vector<double> short_term_lufs() const;
 
 private:
+    double sample_rate_;
+    std::size_t window_;
+    std::size_t pushed_ = 0;
     analyzer_detail::Loudness loudness_;
     analyzer_detail::TruePeak true_peak_;
     analyzer_detail::Stereo stereo_;
     analyzer_detail::Bands bands_;
+    analyzer_detail::Spectrum cells_;
 };
 
 } // namespace sp

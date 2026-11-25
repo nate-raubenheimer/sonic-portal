@@ -58,7 +58,7 @@ enum class Verdict : std::uint8_t { Improved, Neutral, Regressed, Invalid };
 
 struct ExpectationResult { std::size_t index = 0; double before = 0, after = 0; bool met = false; };
 struct Collateral {
-    std::string code;     // "true_peak", "phase_drop", "new_masking", "mix_check_changed", "track_lost", ...
+    std::string code;     // "true_peak", "phase_drop", "new_masking", "track_lost", "mix_check_changed", "user_edit"
     bool blocks = false;  // true: this item alone made the verdict Regressed (or Invalid for a measurement fault)
     std::string message;
     std::optional<TrackId> track;

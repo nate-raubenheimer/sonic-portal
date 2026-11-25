@@ -53,6 +53,19 @@ function(sp_add_plugin target dir)
 	target_link_libraries(${target}
 		PRIVATE juce::juce_audio_processors sp-core $<TARGET_NAME_IF_EXISTS:sp-net>
 		PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+	# tests/<dir>/*_test.cpp builds one Catch2 executable, registered as the ctest test juce.<dir>. It
+	# links the plugin's shared code the way bench/ links rt_bench.
+	file(GLOB tests CONFIGURE_DEPENDS tests/${dir}/*_test.cpp)
+	if(tests)
+		add_executable(test-${dir} ${tests})
+		# Tests compare floats exactly on purpose, which JUCE's recommended warnings reject. Source
+		# options land after the ones the plugin target passes on.
+		set_source_files_properties(${tests} PROPERTIES COMPILE_OPTIONS "${SP_WARNINGS};$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-float-equal>")
+		target_include_directories(test-${dir} SYSTEM PRIVATE $<TARGET_PROPERTY:${target},INCLUDE_DIRECTORIES>)
+		target_link_libraries(test-${dir} PRIVATE ${target} Catch2::Catch2WithMain)
+		add_test(NAME juce.${dir} COMMAND test-${dir})
+	endif()
 endfunction()
 
 sp_add_plugin(SPTrack track

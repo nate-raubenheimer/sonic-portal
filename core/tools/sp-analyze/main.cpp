@@ -1,6 +1,8 @@
-// sp-analyze <file.wav>: prints the Analyzer's metrics for a stereo WAV file as JSON, so a real render can
-// be checked against other meters and the oracle. Reads PCM 16, 24 and 32 bit, and float 32 and 64 bit.
+// sp-analyze [--cells] <file.wav>: prints the Analyzer's metrics for a stereo WAV file as JSON, so a real
+// render can be checked against other meters and the oracle. --cells adds the masking cell matrix. Reads PCM
+// 16, 24 and 32 bit, and float 32 and 64 bit.
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -103,14 +105,16 @@ std::optional<Wav> read_wav(const std::string& path, std::string& error) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "usage: sp-analyze <file.wav>\n");
+    const bool with_cells = argc == 3 && std::strcmp(argv[1], "--cells") == 0;
+    if (argc != 2 && !with_cells) {
+        std::fprintf(stderr, "usage: sp-analyze [--cells] <file.wav>\n");
         return 2;
     }
+    const char* path = argv[argc - 1];
     std::string error;
-    const std::optional<Wav> wav = read_wav(argv[1], error);
+    const std::optional<Wav> wav = read_wav(path, error);
     if (!wav) {
-        std::fprintf(stderr, "sp-analyze: %s: %s\n", argv[1], error.c_str());
+        std::fprintf(stderr, "sp-analyze: %s: %s\n", path, error.c_str());
         return 1;
     }
     sp::Analyzer analyzer(wav->sample_rate);
@@ -122,8 +126,8 @@ int main(int argc, char** argv) {
         bands[sp::kBandNames[b]] = m.bands_db[b];
         tonal[sp::kBandNames[b]] = m.tonal_db[b];
     }
-    const Json out{
-        {"file", argv[1]},
+    Json out{
+        {"file", path},
         {"sample_rate", wav->sample_rate},
         {"seconds", static_cast<double>(wav->left.size()) / wav->sample_rate},
         {"lufs", m.lufs},
@@ -135,6 +139,22 @@ int main(int argc, char** argv) {
         {"bands_db", bands},
         {"tonal_db", tonal},
     };
+    if (with_cells) {
+        // One row of kCells per frame, on the same AES17 dB scale as bands_db.
+        const sp::CellMatrix cells = analyzer.cells();
+        Json rows = Json::array();
+        for (std::size_t f = 0; f < cells.frames(); ++f) {
+            Json row = Json::array();
+            for (int k = 0; k < sp::kCells; ++k) {
+                const double p = cells.data()[f * sp::kCells + k];
+                row.push_back(std::max(10.0 * std::log10(std::max(2.0 * p, 1e-30)), -120.0));
+            }
+            rows.push_back(std::move(row));
+        }
+        out["cell_fft"] = analyzer.cell_fft_size();
+        out["cell_hop"] = analyzer.cell_fft_size() / 4;
+        out["cells_db"] = std::move(rows);
+    }
     std::printf("%s\n", out.dump(1).c_str());
     return 0;
 }
