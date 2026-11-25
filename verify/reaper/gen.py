@@ -29,7 +29,8 @@ ACTIONS: dict[str, tuple[set, set]] = {
     "tempo": ({"bpm"}, set()),
     "rename": ({"track", "name"}, set()),
     "recolour": ({"track", "rgb"}, set()),  # rgb = [r, g, b], 0-255
-    "automate": ({"track", "slot", "param", "points"}, set()),  # points = [[seconds, value], ...]
+    "automate": ({"track", "slot", "param", "points"}, set()),  # points = [[seconds, value], ...]; reads back the name
+    "fx_config": ({"track", "slot", "key", "value"}, set()),  # TrackFX_SetNamedConfigParm, e.g. channel_config "1"
     "save": (set(), {"path"}),  # default <variant>/saved.RPP
     "render": (set(), set()),  # the project's render settings, to <variant>/render.wav
     "undo_state": (set(), set()),  # logs Undo_CanUndo2
