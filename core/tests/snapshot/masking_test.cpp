@@ -25,7 +25,7 @@ struct Tracks {
         for (std::size_t i = 0; i < cells.size(); ++i) list.push_back({id(i), &cells[i]});
     }
     static TrackId id(std::size_t i) {
-        char s[11];
+        char s[32];
         std::snprintf(s, sizeof s, "trk_%06zx", i + 1);
         return test::track_id(s);
     }
