@@ -32,10 +32,10 @@ public:
 	struct Finished
 	{
 		WindowReport report;
-		std::optional<std::int64_t> startSample; // where the window opened on the timeline, once it had
+		std::optional<std::int64_t> startSample = std::nullopt; // where the window opened on the timeline, once it had
 		std::uint32_t startOffset = 0;			 // the window's first sample inside that block
 		// The analysis thread's CPU and wall time since its previous report. None for an inline drain.
-		std::optional<double> cpuMs, wallMs;
+		std::optional<double> cpuMs = std::nullopt, wallMs = std::nullopt;
 	};
 	using OnFinished = std::function<void (const Finished&)>;
 
