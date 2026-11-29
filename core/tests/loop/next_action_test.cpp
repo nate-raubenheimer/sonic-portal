@@ -46,7 +46,7 @@ std::vector<Case> every_state() {
 	return {
 		{"idle", Idle{}, std::nullopt},
 		{"waiting_for_playback, not playing", WaitingForPlayback{WaitReason::NotPlaying, std::nullopt, std::nullopt}, std::nullopt},
-		{"waiting_for_playback, loop unknown", WaitingForPlayback{WaitReason::LoopUnknown, std::nullopt, std::nullopt}, std::nullopt},
+		{"waiting_for_playback, looping off", WaitingForPlayback{WaitReason::LoopUnknown, std::nullopt, std::nullopt}, std::nullopt},
 		{"measuring", MeasuringBaseline{}, std::nullopt},
 		{"ready", Ready{baseline()}, std::nullopt},
 		{"applying", Applying{trial(), {}, {}}, std::nullopt},
@@ -113,7 +113,7 @@ TEST_CASE("waiting_for_playback because the transport stopped or jumped: ask_use
 	});
 }
 
-TEST_CASE("waiting_for_playback because no loop range is known: ask_user_to_set_loop") {
+TEST_CASE("waiting_for_playback because the host plays with looping off: ask_user_to_set_loop") {
 	check_row(NextAction::AskUserToSetLoop, {
 		{"before a baseline", WaitingForPlayback{WaitReason::LoopUnknown, std::nullopt, std::nullopt}, std::nullopt},
 		{"verify to resume", WaitingForPlayback{WaitReason::LoopUnknown, trial(), std::nullopt}, std::nullopt},
