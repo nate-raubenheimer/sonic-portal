@@ -93,7 +93,7 @@ def lua(v) -> str:
 
 
 def project(sc: Scenario, out: str) -> str:
-    rpp = f'<REAPER_PROJECT 0.1 "7.86/macOS-arm64" 0 0\n  TEMPO {sc.bpm:g} 4 4 0\n  PANLAW 1\n  SAMPLERATE 48000 1 0\n'
+    rpp = f'<REAPER_PROJECT 0.1 "7.86/macOS-arm64" 0 0\n  TEMPO {sc.bpm:g} {sc.beats} 4 0\n  PANLAW 1\n  SAMPLERATE 48000 1 0\n'
     rpp += RENDER.format(path=os.path.join(out, "render.wav")) + "  MASTER_VOLUME 1 0 -1 -1 1\n"
     for t in sc.tracks:
         rpp += f'  <TRACK\n    NAME {json.dumps(t.name)}\n    VOLPAN 1 0 -1 -1 1\n    MUTESOLO 0 0 0\n'
