@@ -65,7 +65,9 @@ bool HostInfo::merge (const HostFields& update)
 
 TrackInfo HostInfo::effective() const
 {
-	TrackInfo info { .group = user.group, .colour_argb = host.colour_argb };
+	TrackInfo info;
+	info.group = user.group;
+	info.colour_argb = host.colour_argb;
 	const auto hostName = host.name.value_or (std::string());
 	if (! user.name.empty())
 		std::tie (info.name, info.name_source) = std::tuple (user.name, InfoSource::User);
@@ -120,7 +122,8 @@ juce::DynamicObject::Ptr describe (const HostInfo& info)
 
 HostReport fromTrackProperties (const juce::AudioProcessor::TrackProperties& properties)
 {
-	HostReport report { .via = "track_properties" };
+	HostReport report;
+	report.via = "track_properties";
 	if (properties.name)
 	{
 		report.fields.name = properties.name->toStdString();

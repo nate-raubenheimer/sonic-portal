@@ -9,7 +9,8 @@ namespace sp
 // No flag means nothing: Bitwig sets none on its master, and REAPER sets IS_FOR_BUS on no folder.
 HostReport fromClapTrackInfo (const clap_track_info& info)
 {
-	HostReport report { .via = "clap_track_info" };
+	HostReport report;
+	report.via = "clap_track_info";
 	const auto flags = info.flags;
 	if ((flags & CLAP_TRACK_INFO_IS_FOR_MASTER) != 0)
 		report.fields.role = Role::Master;
