@@ -187,4 +187,14 @@ VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& lim
 	return r;
 }
 
+bool within_deadband(const Expectation& e, const Snapshot& baseline, const Limits& limits) {
+	return std::visit([&](const auto& x) {
+		if constexpr (requires { x.target; }) {
+			const auto now = read(baseline, x);
+			return x.target && now && std::abs(*now - *x.target) <= limits.deadband_db;
+		}
+		return false;
+	}, e);
+}
+
 } // namespace sp

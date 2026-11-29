@@ -228,20 +228,21 @@ stateDiagram-v2
     WaitingForPlayback --> MeasuringBaseline: playing, looping on or not reported
     WaitingForPlayback --> Settling: playing again (verify resumes)
     MeasuringBaseline --> Ready: EvSnapshot
-    MeasuringBaseline --> WaitingForPlayback: transport stopped, jumped or looping off
+    MeasuringBaseline --> WaitingForPlayback: transport stopped or looping off
     Ready --> Applying: sp_apply admitted (iterations + 1, checkpoint saved)
     Ready --> Idle: loop range or tempo changed
     Applying --> Settling: every layer_ack ok
+    Applying --> WaitingForPlayback: every layer_ack ok, transport stopped or looping off
     Applying --> RollingBack: ack refused or timed out, track lost
     Settling --> Committing: verdict improved
     Settling --> AwaitingDecision: verdict neutral
     Settling --> RollingBack: verdict regressed or invalid, track lost
-    Settling --> WaitingForPlayback: transport stopped or jumped
+    Settling --> WaitingForPlayback: transport stopped or looping off
     AwaitingDecision --> Committing: sp_resolve commit
     AwaitingDecision --> RollingBack: sp_resolve rollback, lease expired
-    Committing --> Ready: every commit ack (baseline = after)
-    RollingBack --> Ready: every rollback ack (old baseline kept)
-    Ready --> Paused: iterations = cap
+    Committing --> Ready: every commit ack or ack timeout (baseline = after)
+    RollingBack --> Ready: every rollback ack or ack timeout (old baseline kept)
+    Ready --> Paused: iterations = cap, as the trial ends
     Paused --> Ready: human presses Continue (counter = 0)
     Idle --> Faulted: hub error
 ```
@@ -250,7 +251,7 @@ States are one `std::variant` (`core/include/sp/loop.h`), and each carries only 
 
 **Blocking apply.** `sp_apply` is admitted in `Ready` and parks its call with a deadline of `wait_s`. `step()` answers the parked call when the loop reaches `Ready`, `AwaitingDecision`, `WaitingForPlayback` or `Paused`, or when the deadline passes. On `EvSnapshot` in `Settling`, `step()` calls `verify()` and follows `disposition(verdict)`. `Improved` commits, `Regressed` and `Invalid` roll back, and `Neutral` asks the agent. `disposition` is derived from the report and never stored, so it cannot disagree with it. `LoopModel.last_trial` keeps the outcome, the report and the verify snapshot after the trial state is gone. That lets a late `sp_measure` or `sp_status` report a trial whose `sp_apply` timed out, and lets the reconnect table resend a lost commit.
 
-**Window rule** (spike #5, `plan_window()`). A window is a whole number of loops (default 1), on a shared frame grid of 1024 samples, in timeline samples. Loop length comes from the host loop points, read only while playing (spike #3). If the host gives no loop information, the window is `fallback_bars` (default 4, set in the master window) from tempo and time signature. If the host plays with its loop switch off, no window is planned: the playhead runs on, so a baseline and its verify window would hear different music. The loop waits in `WaitingForPlayback` and asks the user to set a loop. Start = now + 1 s of audio, wrapped into the loop range and rounded up to the grid. Each track starts at exactly that sample (section 3). A snapshot is ready when the window has elapsed plus one analysis frame (8.34 s at 4 bars, 120 bpm, 48 kHz). A stop, a seek, a tempo change, or the loop switch turned off aborts the window and returns the loop to `WaitingForPlayback`.
+**Window rule** (spike #5, `plan_window()`). A window is a whole number of loops (default 1), on a shared frame grid of 1024 samples, in timeline samples. Loop length comes from the host loop points, read only while playing (spike #3). If the host gives no loop information, the window is `fallback_bars` (default 4, set in the master window) from tempo and time signature. If the host plays with its loop switch off, no window is planned: the playhead runs on, so a baseline and its verify window would hear different music. The loop waits in `WaitingForPlayback` and asks the user to set a loop. Start = now + 1 s of audio, wrapped into the loop range and rounded up to the grid. Each track starts at exactly that sample (section 3). A snapshot is ready when the window has elapsed plus one analysis frame (8.34 s at 4 bars, 120 bpm, 48 kHz). A seek or a tempo change while playing aborts the window and arms a fresh one. A stop, or the loop switch turned off, aborts the window and returns the loop to `WaitingForPlayback`, which keeps an open trial and resumes its verify window when playback starts again.
 
 **Settling rule** (spike #5). `layer_set trial` makes the track ramp. The hub arms the verify window only after every ack plus the ramp, with the 1 s margin. The window then starts at its exact sample, so no pre-move audio is in it, and a ramp that is somehow still running aborts it as `missed`. Offline render uses the same rule because it counts samples.
 
