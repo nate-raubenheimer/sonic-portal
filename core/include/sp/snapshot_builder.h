@@ -59,6 +59,10 @@ class SnapshotBuilder {
 public:
     static constexpr std::size_t kKept = 8;
 
+    // masking false leaves every snapshot's masking alerts empty: the host is not known to line up
+    // every track's frames on the same timeline sample, so C2 would compare unaligned frames.
+    explicit SnapshotBuilder(bool masking = true) : masking_(masking) {}
+
     // Opens a window. It completes when the master and every armed track have reported.
     // Replaces any open window and drops its reports.
     void arm(const WindowSpec& spec, std::vector<ArmedTrack> tracks);
@@ -91,6 +95,7 @@ private:
 
     std::shared_ptr<const Snapshot> complete_if_ready();
 
+    bool masking_;
     std::optional<OpenWindow> open_;
     std::array<std::shared_ptr<const Snapshot>, kKept> kept_{};   // snapshot n lives at slot (n - 1) % kKept
     std::uint64_t next_id_ = 1;
