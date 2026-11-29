@@ -1,6 +1,7 @@
 // The track side of the wire protocol (architecture section 4): finds a hub through discovery, connects,
-// sends hello, reports track_state, answers pings, hands layer_set and agent_enable to the track's
-// AgentInbox, and reconnects with backoff when the link ends.
+// sends hello, reports track_state, answers pings, hands layer_set, agent_enable, window_arm and
+// window_cancel to the track's AgentInbox, sends the window reports it has ready, and reconnects with
+// backoff when the link ends.
 // Runs on one thread, the track's net thread, and never on the audio thread.
 #pragma once
 #include <optional>
@@ -55,7 +56,8 @@ struct TrackClientConfig {
 class TrackClient final : private Handler {
 public:
 	// `log` gets one JSON line per event: link (each status change), token_error and skipped. `inbox`
-	// gets the hub's commands, and hub_link once per turn.
+	// gets the hub's commands, and hub_link once per turn. While registered, each turn also sends what
+	// window_reports() returns, so a thread with a report ready calls wake().
 	TrackClient(TrackClientConfig config, const ports::Clock& clock, ports::DiscoveryStore& discovery,
 	            ports::TokenFile& token, AgentInbox& inbox, ports::AuditLog& log);
 
@@ -95,6 +97,7 @@ private:
 	void back_off(Millis now, LinkPhase phase, std::string detail);
 	void send(ConnId c, wire::ToHub msg, std::optional<Seq> re = std::nullopt);
 	void send_state();
+	void send_reports();                      // while registered, whatever window reports the inbox has
 	std::string discovery_key();
 	void show(LinkStatus next);
 	std::optional<ConnId> conn() const;

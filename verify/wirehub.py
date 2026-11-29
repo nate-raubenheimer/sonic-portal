@@ -17,8 +17,9 @@ makes every hello fail with bad_token. --session defaults to a fresh uuid; pass 
 restarted hub so tracks bound to the first one bind to it again.
 
 --stdin scripts the hub's commands. Each line on stdin is one message without its envelope, such as
-{"t": "layer_set", "trial": 1, "op": "trial", "layer": {...}, "ramp_ms": 50, "layer_rev": 1}, and goes
-to every welcomed track with the next id. The out line logs that id, so a reader can match the
+{"t": "layer_set", "trial": 1, "op": "trial", "layer": {...}, "ramp_ms": 50, "layer_rev": 1} or
+{"t": "window_arm", "window": 1, "start_sample": 0, "length_samples": 384000, ...}, and goes to every
+welcomed track with the next id. The window_result and window_abort lines that come back are in the log. The out line logs that id, so a reader can match the
 answer's re to it.
 """
 from __future__ import annotations

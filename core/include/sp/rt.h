@@ -14,6 +14,7 @@
 #include <type_traits>
 #include <vector>
 #include "sp/domain.h"
+#include "sp/wire.h"
 
 namespace sp::rt {
 
@@ -103,37 +104,37 @@ private:
     std::array<std::atomic<std::uint64_t>, kWords> words_;
 };
 
-// Net thread -> audio thread: "window `epoch` starts at timeline sample `start_sample` and lasts
-// `length_samples` processed samples". On a torn read the audio thread tries again next block.
+// Net thread -> audio thread: "window `epoch` starts at timeline sample `start_sample`. Copy
+// `length_samples` processed samples from there". On a torn read the audio thread tries again next block.
 struct ArmedWindow {
     std::uint32_t epoch = 0;               // low 32 bits of the WindowId. 0 = disarmed.
     std::int64_t start_sample = 0;         // grid aligned, inside the loop range
-    std::int64_t length_samples = 0;
+    std::int64_t length_samples = 0;       // the window plus the band frame that settles it
+    std::int64_t loop_samples = 0;         // one loop. The playhead moving back by exactly this is a loop wrap.
+    std::int64_t wait_samples = 0;         // processed samples the start may take to come round, else `missed`
     bool operator==(const ArmedWindow&) const = default;
 };
 using EpochRequest = SeqCell<ArmedWindow>;
 
 inline constexpr std::uint32_t kNoEpochStart = 0xFFFFFFFFu;
 
-// Written by the audio thread in front of each block it pushes. The window starts at the exact
-// sample `epoch_start_offset` inside the block whose timeline range contains start_sample. The
+// Written by the audio thread in front of each run of samples it pushes. The window starts at the
+// exact sample `epoch_start_offset` inside the block whose timeline range contains start_sample. The
 // audio thread copies from that sample on, and nothing before it, so every track's window opens on
-// the same timeline sample whatever its block size.
+// the same timeline sample whatever its block size. A window that ends early ends with one record
+// that holds no samples and names why.
 struct BlockMeta {
     std::int64_t timeline_start = 0;              // host position of the block's first sample
     std::uint32_t num_samples = 0;                // any size up to the max block (REAPER splits at loop edges)
-    std::uint32_t epoch = 0;                      // window this block belongs to
+    std::uint32_t epoch = 0;                      // window this record belongs to
     std::uint32_t epoch_start_offset = kNoEpochStart; // set only on the block where the window starts
-    bool playing = false;
-    bool non_realtime = false;
-    bool discontinuity = false;                   // position jumped and it was not a loop wrap
-    bool ramp_active = false;                     // a parameter ramp was still running at the window start
+    std::optional<wire::AbortReason> abort = std::nullopt; // set only on the record that ends the window early
 };
 static_assert(std::is_trivially_copyable_v<BlockMeta>);
 
 // SPSC ring of records, each a BlockMeta, a sample count, then that many left and that many right
 // floats. Sized in prepareToPlay, about 11 s. The audio thread pushes only while a window is armed.
-// A full ring sets the sticky `overrun` flag and the track aborts the window. Neither side waits.
+// A full ring refuses the push and sets the sticky `overrun` flag. Neither side waits.
 class SampleRing {
     static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
 public:

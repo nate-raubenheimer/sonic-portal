@@ -59,6 +59,16 @@ struct FakeInbox : AgentInbox {
 	}
 	void agent_enable(bool enabled) override { enables.push_back(enabled); }
 	void hub_link(bool registered, Millis now) override { links.emplace_back(registered, now); }
+	std::vector<WindowSpec> arms;
+	std::vector<WindowId> cancels;
+	std::vector<WindowReport> ready;   // handed over, and emptied, on the next window_reports()
+	int report_calls = 0;
+	void window_arm(const WindowSpec& spec) override { arms.push_back(spec); }
+	void window_cancel(WindowId window) override { cancels.push_back(window); }
+	std::vector<WindowReport> window_reports() override {
+		++report_calls;
+		return std::exchange(ready, {});
+	}
 };
 struct Audit : ports::AuditLog {
 	std::vector<nlohmann::json> lines;
@@ -405,6 +415,46 @@ TEST_CASE("agent_enable goes to the inbox", "[track_client]") {
 	rig.hub.send(wire::AgentEnable{true});
 	REQUIRE(rig.pump([&] { return rig.inbox.enables.size() == 2; }));
 	CHECK(rig.inbox.enables == std::vector<bool>{false, true});
+}
+
+TEST_CASE("window_arm and window_cancel go to the inbox", "[track_client]") {
+	Rig rig;
+	rig.register_track();
+	WindowSpec spec;
+	spec.id = WindowId{41};
+	spec.start = SamplePos{1024 * 375};
+	spec.length_samples = 384000;
+	rig.hub.send(wire::WindowArm{spec});
+	rig.hub.send(wire::WindowCancel{WindowId{41}});
+	REQUIRE(rig.pump([&] { return rig.inbox.cancels.size() == 1; }));
+	REQUIRE(rig.inbox.arms.size() == 1);
+	CHECK(rig.inbox.arms[0].id == WindowId{41});
+	CHECK(rig.inbox.arms[0].start == SamplePos{1024 * 375});
+	CHECK(rig.inbox.arms[0].length_samples == 384000);
+	CHECK(rig.inbox.cancels[0] == WindowId{41});
+}
+
+TEST_CASE("window reports go to the hub in order, and wait in the inbox while unregistered", "[track_client]") {
+	Rig rig;
+	rig.inbox.ready.push_back(wire::WindowAbort{WindowId{1}, wire::AbortReason::Missed});
+	rig.discovery.live = {record("100-hub", rig.hub.port())};
+	REQUIRE(rig.pump([&] { return rig.hellos() == 1; }));
+	CHECK(rig.phase() == LinkPhase::Connecting);
+	CHECK(rig.inbox.report_calls == 0);   // not registered, so the report stays where it is
+	CHECK(rig.inbox.ready.size() == 1);
+
+	rig.hub.send(welcome(rig.hub.all<wire::Hello>()[0]));
+	REQUIRE(rig.pump([&] { return rig.phase() == LinkPhase::Registered; }));
+	Metrics metrics;
+	metrics.lufs = -14.5;
+	rig.inbox.ready.push_back(wire::WindowResult{WindowId{2}, metrics, *CellMatrix::make(0, {}), false});
+	REQUIRE(rig.pump([&] { return rig.hub.all<wire::WindowResult>().size() == 1; }));
+	const auto aborts = rig.hub.all<wire::WindowAbort>();
+	REQUIRE(aborts.size() == 1);
+	CHECK(aborts[0].window == WindowId{1});
+	CHECK(aborts[0].reason == wire::AbortReason::Missed);
+	CHECK(rig.hub.all<wire::WindowResult>()[0].window == WindowId{2});
+	CHECK(rig.hub.all<wire::WindowResult>()[0].metrics.lufs == -14.5);
 }
 
 TEST_CASE("every turn tells the inbox whether the link is registered, with the time", "[track_client]") {
