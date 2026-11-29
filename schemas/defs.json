@@ -886,6 +886,7 @@
         "track_disconnected",
         "track_is_master",
         "agent_disabled_on_track",
+        "track_bypassed",
         "below_min_move",
         "at_limit",
         "within_deadband",
