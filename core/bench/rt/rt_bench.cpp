@@ -131,7 +131,7 @@ int main() {
 
 	sp::rt::EpochRequest epoch;
 	escape = &epoch;
-	epoch.store({1, 48000, 96000});
+	epoch.store({.epoch = 1, .start_sample = 48000, .length_samples = 96000});
 	const Row epoch_load = measure([&] {
 		return ns_per_op(kOps, [&] {
 			std::uint64_t s = 0;

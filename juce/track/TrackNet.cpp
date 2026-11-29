@@ -93,8 +93,7 @@ TrackNet::TrackNet (EventLog& eventLog, const juce::AudioProcessor& processor, A
 TrackNet::~TrackNet()
 {
 	stopping = true;
-	if (client != nullptr)
-		client->wake();
+	wake();
 	if (thread.joinable())
 		thread.join();
 }
@@ -103,6 +102,12 @@ net::LinkStatus TrackNet::status() const
 {
 	const std::scoped_lock lock (statusLock);
 	return shown;
+}
+
+void TrackNet::wake()
+{
+	if (client != nullptr)
+		client->wake();
 }
 
 void TrackNet::show (const net::LinkStatus& now)

@@ -104,6 +104,7 @@ inline constexpr std::array<std::pair<double, double>, kBands> kBandEdgesHz{
 
 // FFT points for a frame of `points_at_48k` at 48 kHz: the nearest power of two that keeps the bin width.
 std::size_t fft_points(double sample_rate, std::size_t points_at_48k);
+inline constexpr std::size_t kBandPointsAt48k = 16384;
 
 // Power per group of bins, frame by frame. A periodic Hann window of size() points, hop size()/4, and only
 // complete frames. Frames start at the first pushed sample, and a frame counts only when it starts before
@@ -176,6 +177,8 @@ public:
     void push(const float* left, const float* right, std::size_t n);
     // The window plus one band frame has been pushed. Never true for kWholeInput.
     bool settled() const noexcept;
+    // The samples past the window that settled() waits for at this rate: one band frame.
+    static std::size_t settle_samples(double sample_rate);
     // Fills every field. bands_db and tonal_db are floored at -120, so they read -120 before the first FFT frame.
     Metrics metrics() const;
     // One row of kCells channel-averaged mean squares per frame of cell_fft_size() points, hop a quarter of that:

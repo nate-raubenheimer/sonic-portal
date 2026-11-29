@@ -2,6 +2,8 @@
 // guardrails, never touches a host parameter, and the committed layer survives save and load.
 #include "track/TrackState.h"
 
+#include "sp/net/clock.h"
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -152,10 +154,14 @@ TEST_CASE ("The dead-man drops the trial 10 s after the hub is lost, back to the
 	agent.layer_set (layerSet (1, sp::LayerOp::Commit, 2));
 	agent.layer_set (layerSet (2, sp::LayerOp::Trial, 3, level (-1.0)));
 	REQUIRE (gainDb (*track) == Approx (-1).margin (1e-4));
-	agent.hub_link (false, sp::Millis { 0 });
-	agent.hub_link (false, sp::Millis { 9999 });
+	// The track's own net thread reports the link down too, on the same clock, at any moment. Times
+	// on that clock with a second of slack either side keep the two from racing. AgentModel's own
+	// tests pin the exact 10 s.
+	const auto t0 = sp::net::SteadyClock().now();
+	agent.hub_link (false, t0);
+	agent.hub_link (false, sp::Millis { t0.v + 9000 });
 	CHECK (gainDb (*track) == Approx (-1).margin (1e-4));
-	agent.hub_link (false, sp::Millis { 10000 });
+	agent.hub_link (false, sp::Millis { t0.v + 11000 });
 	CHECK (gainDb (*track) == Approx (2).margin (1e-4));
 }
 

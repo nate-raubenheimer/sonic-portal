@@ -16,6 +16,24 @@ constexpr int playheadLogHz = 10;
 constexpr juce::uint32 suspendedAfterMs = 1000;
 // The longest ramp layer_set's schema allows.
 constexpr std::int64_t maxRampMs = 2000;
+// The window ring holds about 11 s of stereo audio (architecture section 3).
+constexpr double ringSeconds = 11.0;
+// A window whose start has not come round within one loop and this much more is missed.
+constexpr double startMarginSeconds = 1.0;
+
+const char* reasonName (sp::wire::AbortReason why)
+{
+	switch (why)
+	{
+		case sp::wire::AbortReason::TransportStopped: return "transport_stopped";
+		case sp::wire::AbortReason::TransportJumped: return "transport_jumped";
+		case sp::wire::AbortReason::HostSuspended: return "host_suspended";
+		case sp::wire::AbortReason::Overrun: return "overrun";
+		case sp::wire::AbortReason::SampleRateChanged: return "sample_rate_changed";
+		case sp::wire::AbortReason::Missed: return "missed";
+	}
+	return "unknown";
+}
 
 const char* opName (sp::LayerOp op)
 {
@@ -52,6 +70,7 @@ TrackProcessor::TrackProcessor()
 TrackProcessor::~TrackProcessor()
 {
 	stopTimer();
+	analysis.stop(); // its reports wake the net thread, which goes first of the members
 }
 
 // Stereo, mono to stereo, or mono. The strip pans a mono input with constant power when the output is
@@ -73,6 +92,12 @@ void TrackProcessor::prepareToPlay (double sampleRate, int maximumExpectedSample
 	monoScratch.assign (monoOutput ? static_cast<std::size_t> (std::max (maximumExpectedSamplesPerBlock, 1)) : 0, 0.0f);
 	strip.prepare (sampleRate, getMainBusNumInputChannels() == 1 ? sp::InputLayout::Mono : sp::InputLayout::Stereo);
 	strip.reset (targets (params.read()));
+	agentRampLeft = 0;
+	const auto before = preparedRate.load();
+	analysis.stop();
+	ring.prepare (static_cast<std::uint32_t> (std::ceil (ringSeconds * sampleRate)));
+	capture.prepare (before > 0.0 && std::abs (before - sampleRate) > 0.5);
+	analysis.start();
 	preparedRate = sampleRate;
 	preparedLatency = getLatencySamples();
 }
@@ -80,6 +105,7 @@ void TrackProcessor::prepareToPlay (double sampleRate, int maximumExpectedSample
 void TrackProcessor::releaseResources()
 {
 	log.released();
+	analysis.stop();
 }
 
 sp::rt::RtParams TrackProcessor::targets (const sp::UserParams& user) noexcept
@@ -91,6 +117,7 @@ sp::rt::RtParams TrackProcessor::targets (const sp::UserParams& user) noexcept
 		agentSeq = agent.seq;
 		const auto ms = std::clamp<std::int64_t> (agent.rampMs, 0, maxRampMs);
 		ramp = static_cast<std::uint32_t> (std::lround (static_cast<double> (ms) * currentRate / 1000.0));
+		agentRampLeft = ramp;
 	}
 	auto out = sp::toRtParams (sp::effective (user, agent.layer, true), ramp);
 	if (monoOutput)
@@ -102,33 +129,44 @@ void TrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 {
 	log.noteBlock (buffer.getNumSamples());
 	blocks.fetch_add (1, std::memory_order_relaxed);
-	bool playing = false;
-	std::optional<std::int64_t> timeline;
+	sp::WindowCapture::Block block;
 	if (auto* head = getPlayHead())
 		if (const auto position = head->getPosition())
 		{
 			playhead.store (sp::readPlayhead (*position));
-			playing = position->getIsPlaying();
+			block.playing = position->getIsPlaying();
+			block.looping = position->getIsLooping();
 			if (const auto samples = position->getTimeInSamples())
-				timeline = *samples;
+				block.timeline = *samples;
 		}
 	const auto user = params.read();
-	userRev.observe (user, playing, timeline);
+	userRev.observe (user, block.playing, block.timeline);
 	userRevNow.store (userRev.rev(), std::memory_order_relaxed);
 	const auto blockTargets = targets (user);
 	auto* left = buffer.getWritePointer (0);
+	auto* right = left;
 	const auto n = static_cast<std::uint32_t> (buffer.getNumSamples());
 	if (! monoOutput)
 	{
 		// A stereo output means two channels. On a mono input the strip reads only the first.
-		strip.process (blockTargets, left, buffer.getWritePointer (1), n);
-		return;
+		right = buffer.getWritePointer (1);
+		strip.process (blockTargets, left, right, n);
 	}
-	// Mono output: the strip's right channel goes to scratch, in pieces if the host sends a block
-	// longer than it promised.
-	const auto chunk = static_cast<std::uint32_t> (monoScratch.size());
-	for (std::uint32_t done = 0; done < n; done += chunk)
-		strip.process (blockTargets, left + done, monoScratch.data(), std::min (chunk, n - done));
+	else
+	{
+		// Mono output: the strip's right channel goes to scratch, in pieces if the host sends a block
+		// longer than it promised.
+		const auto chunk = static_cast<std::uint32_t> (monoScratch.size());
+		for (std::uint32_t done = 0; done < n; done += chunk)
+			strip.process (blockTargets, left + done, monoScratch.data(), std::min (chunk, n - done));
+	}
+
+	// The window hears what the track sends on, after the strip.
+	block.rampLeft = agentRampLeft;
+	agentRampLeft = std::max<std::int64_t> (0, agentRampLeft - n);
+	capture.process (block, left, right, n);
+	if (isNonRealtime())
+		analysis.drain(); // offline render has no deadline, and may run faster than the analysis thread
 }
 
 void TrackProcessor::getStateInformation (juce::MemoryBlock& data)
@@ -181,6 +219,75 @@ void TrackProcessor::hub_link (bool registered, sp::Millis now)
 {
 	if (controller.hubLink (registered, now))
 		log.write ("trial_dropped", fields ({ { "why", "dead_man" }, { "layer_rev", static_cast<juce::int64> (controller.report().layerRev) } }));
+}
+
+void TrackProcessor::window_arm (const sp::WindowSpec& spec)
+{
+	log.write ("window_arm", fields ({ { "window", static_cast<juce::int64> (spec.id.v) },
+									   { "start_sample", static_cast<juce::int64> (spec.start.v) },
+									   { "length_samples", static_cast<juce::int64> (spec.length_samples) },
+									   { "loops", spec.loops },
+									   { "sample_rate", spec.sample_rate } }));
+	const auto rate = preparedRate.load();
+	if (std::abs (spec.sample_rate - rate) > 0.5)
+	{
+		analysis.refuse (spec.id, sp::wire::AbortReason::SampleRateChanged);
+		return;
+	}
+	const auto epoch = static_cast<std::uint32_t> (spec.id.v);
+	if (epoch == 0) // its low 32 bits read as "disarmed" on the audio thread, so it cannot start
+	{
+		analysis.refuse (spec.id, sp::wire::AbortReason::Missed);
+		return;
+	}
+	const auto loop = spec.length_samples / spec.loops;
+	analysis.expect (spec);
+	capture.arm ({ .epoch = epoch,
+				   .start_sample = spec.start.v,
+				   .length_samples = spec.length_samples + static_cast<std::int64_t> (sp::Analyzer::settle_samples (rate)),
+				   .loop_samples = loop,
+				   .wait_samples = loop + std::lround (startMarginSeconds * rate) });
+}
+
+void TrackProcessor::window_cancel (sp::WindowId window)
+{
+	const bool armed = analysis.forget (window);
+	if (armed)
+		capture.arm ({});
+	log.write ("window_cancel", fields ({ { "window", static_cast<juce::int64> (window.v) }, { "armed", armed } }));
+}
+
+void TrackProcessor::windowFinished (const sp::AnalysisThread::Finished& done)
+{
+	auto line = juce::DynamicObject::Ptr (new juce::DynamicObject());
+	if (done.startSample)
+	{
+		line->setProperty ("start_sample", static_cast<juce::int64> (*done.startSample));
+		line->setProperty ("start_offset", static_cast<juce::int64> (done.startOffset));
+	}
+	if (done.cpuMs && done.wallMs)
+	{
+		line->setProperty ("cpu_ms", *done.cpuMs);
+		line->setProperty ("wall_ms", *done.wallMs);
+		line->setProperty ("core_pct", *done.wallMs > 0.0 ? 100.0 * *done.cpuMs / *done.wallMs : 0.0);
+	}
+	if (const auto* result = std::get_if<sp::wire::WindowResult> (&done.report))
+	{
+		line->setProperty ("window", static_cast<juce::int64> (result->window.v));
+		line->setProperty ("lufs", result->metrics.lufs);
+		line->setProperty ("true_peak_db", result->metrics.true_peak_db);
+		line->setProperty ("frames", static_cast<juce::int64> (result->cells.frames()));
+		line->setProperty ("silent", result->silent);
+		log.write ("window_result", line);
+	}
+	else
+	{
+		const auto& abort = std::get<sp::wire::WindowAbort> (done.report);
+		line->setProperty ("window", static_cast<juce::int64> (abort.window.v));
+		line->setProperty ("reason", reasonName (abort.reason));
+		log.write ("window_abort", line);
+	}
+	net.wake();
 }
 
 void TrackProcessor::updateTrackProperties (const TrackProperties& properties)

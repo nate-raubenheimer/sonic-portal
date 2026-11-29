@@ -86,6 +86,7 @@ void TrackClient::turn(Millis max_wait) {
 	const Millis now = clock_.now();
 	tick(now);
 	inbox_.hub_link(status_.phase == LinkPhase::Registered, now);
+	send_reports();
 }
 
 void TrackClient::tick(Millis now) {
@@ -219,10 +220,20 @@ void TrackClient::on_line(PollLoop&, ConnId c, std::string_view line) {
 		send(c, inbox_.layer_set(*set), envelope.id);
 	} else if (auto* enable = std::get_if<wire::AgentEnable>(&body)) {
 		inbox_.agent_enable(enable->enabled);
+	} else if (auto* arm = std::get_if<wire::WindowArm>(&body)) {
+		inbox_.window_arm(arm->spec);
+	} else if (auto* cancel = std::get_if<wire::WindowCancel>(&body)) {
+		inbox_.window_cancel(cancel->window);
 	} else if (auto* bye = std::get_if<wire::Bye>(&body)) {
 		give_up(now, "The hub said goodbye: " + bye->why);
 	}
-	// window_arm and window_cancel arrive with P32.
+}
+
+void TrackClient::send_reports() {
+	auto* linked = std::get_if<Linked>(&link_);
+	if (!linked) return;
+	for (WindowReport& report : inbox_.window_reports())
+		std::visit([&](auto& r) { send(linked->conn, std::move(r)); }, report);
 }
 
 void TrackClient::on_http(PollLoop& loop, ConnId c, HttpRequest) { loop.close(c); }
