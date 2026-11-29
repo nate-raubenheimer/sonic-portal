@@ -137,6 +137,7 @@ struct MeasureResponse {
     std::optional<SnapshotView> snapshot;       // the baseline when Ready, the verify snapshot when AwaitingDecision
     std::optional<TrialStatus> trial;
     std::optional<VerifyReport> verification;   // the open or last trial's report, once it exists
+    std::vector<Warning> warnings;              // e.g. masking_unverified_host beside a snapshot taken with masking off
 };
 
 // ---- sp_apply --------------------------------------------------------------------------------
