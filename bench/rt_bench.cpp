@@ -16,6 +16,15 @@
 // thread does it. "layers" counts the trials sent. bench/ab.sh builds this harness over a base checkout
 // that may predate sp/track_model.h, and there it compiles to "layers":0.
 //
+// The host plays: a playhead gives each block its timeline position. The run is cut into cycles of a
+// quiet stretch, with no new agent layer, then a 1 s window and the band frame that settles it. A
+// processor that measures windows (juce/common/WindowCapture.h) is armed with that window at the start
+// of each cycle, so it copies on almost every timed block, which is the "armed" side of bench/ab.sh.
+// The quiet stretch outlasts the 50 ms agent ramp, because a window that opens during a ramp is
+// missed. At the end of a cycle the harness waits, untimed, for the window's report. "windows" counts
+// the results and "aborts" the aborts. On a base checkout without windows the cycles still run, with
+// the same quiet stretches, and both read 0.
+//
 //   rt_bench_<plugin> [--blocks N] [--warmup N] [--processor plugin|alloc]
 //
 // --processor alloc swaps in a test processor that allocates on every block, to prove the counter and
@@ -26,6 +35,9 @@
 #if __has_include("sp/track_model.h")
 	#include "sp/track_model.h"
 	#define SP_BENCH_AGENT_LAYER 1
+#endif
+#if __has_include("common/WindowCapture.h")
+	#define SP_BENCH_WINDOWS 1
 #endif
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -40,6 +52,7 @@
 #include <cstring>
 #include <memory>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #if defined(__APPLE__)
@@ -107,6 +120,33 @@ public:
 
 private:
 	std::unique_ptr<float[]> scratch;
+};
+
+// A host that plays from sample 0 and moves on by one block per block.
+class PlayingHead final : public juce::AudioPlayHead
+{
+public:
+	juce::Optional<PositionInfo> getPosition() const override
+	{
+		PositionInfo info;
+		info.setIsPlaying (true);
+		info.setTimeInSamples (position);
+		info.setBpm (120.0);
+		return info;
+	}
+	std::int64_t position = 0;
+};
+
+// The bench's windows: a quiet stretch longer than the 50 ms agent ramp, then 1 s and the 16384-sample
+// band frame. The same on every checkout, so both sides of bench/ab.sh send the same agent layers.
+struct Cycle
+{
+	int quiet, length;
+	Cycle (Config c)
+		: quiet (static_cast<int> (std::ceil (0.05 * c.rate / c.block)) + 1),
+		  length (quiet + static_cast<int> (std::ceil ((c.rate + 16384.0) / c.block)) + 1)
+	{
+	}
 };
 
 // The one call rt_bench treats as the audio thread. Under RTSan this function is nonblocking, so a
@@ -181,10 +221,13 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 	for (auto* param : processor->getParameters())
 		if (! param->isBoolean())
 			automated.push_back (param);
-	std::uint64_t layers = 0;
+	std::uint64_t layers = 0, windows = 0, aborts = 0;
 #ifdef SP_BENCH_AGENT_LAYER
 	auto* agent = dynamic_cast<sp::AgentInbox*> (processor.get());
 #endif
+	PlayingHead head;
+	processor->setPlayHead (&head);
+	const Cycle cycle (config);
 
 	const auto before = sp::bench::audioAllocations.load();
 	int offset = 0;
@@ -197,8 +240,20 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 		offset += config.block;
 		for (auto* param : automated)
 			param->setValue (i % 2 == 0 ? 0.3f : 0.7f);
+		[[maybe_unused]] const int inCycle = i % cycle.length;
+#ifdef SP_BENCH_WINDOWS
+		if (agent != nullptr && inCycle == 0)
+		{
+			sp::WindowSpec spec;
+			spec.id = sp::WindowId { static_cast<std::uint64_t> (i / cycle.length + 1) };
+			spec.start = sp::SamplePos { head.position + static_cast<std::int64_t> (cycle.quiet) * config.block };
+			spec.length_samples = static_cast<std::int64_t> (config.rate);
+			spec.sample_rate = config.rate;
+			agent->window_arm (spec);
+		}
+#endif
 #ifdef SP_BENCH_AGENT_LAYER
-		if (agent != nullptr)
+		if (agent != nullptr && inCycle > cycle.quiet) // the window opens on block `quiet`
 		{
 			sp::wire::LayerSet set;
 			set.trial = sp::TrialId { layers + 1 };
@@ -216,8 +271,24 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 		processOnAudioThread (*processor, buffer, midi);
 		const auto t1 = Clock::now();
 		sp::bench::onAudioThread = false;
+		head.position += config.block;
 		if (i >= options.warmup)
 			times[static_cast<std::size_t> (i - options.warmup)] = t1 - t0;
+#ifdef SP_BENCH_WINDOWS
+		// The window ended on this cycle's last block or before. Wait, untimed, for its report. The wait
+		// spins rather than sleeps: a core that sleeps comes back at a lower clock, and the next blocks
+		// would time the clock, not the plugin.
+		if (agent != nullptr && inCycle == cycle.length - 1)
+			for (const auto deadline = Clock::now() + std::chrono::seconds (2); Clock::now() < deadline;)
+			{
+				const auto reports = agent->window_reports();
+				for (const auto& report : reports)
+					++(std::holds_alternative<sp::wire::WindowResult> (report) ? windows : aborts);
+				if (! reports.empty())
+					break;
+				std::this_thread::yield();
+			}
+#endif
 	}
 	const auto allocations = sp::bench::audioAllocations.load() - before;
 	processor->releaseResources();
@@ -228,11 +299,12 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 	std::sort (times.begin(), times.end());
 	std::printf ("{\"plugin\":\"%s\",\"rate\":%g,\"block\":%d,\"blocks\":%d,\"mean_us\":%.4f,\"p50_us\":%.4f,"
 				 "\"p99_us\":%.4f,\"p999_us\":%.4f,\"max_us\":%.4f,\"allocs\":%llu,\"automated\":%zu,\"layers\":%llu,"
-				 "\"tick_us\":%.4f,\"timer_us\":%.4f}\n",
+				 "\"windows\":%llu,\"aborts\":%llu,\"tick_us\":%.4f,\"timer_us\":%.4f}\n",
 				 processor->getName().toRawUTF8(), config.rate, config.block, options.blocks,
 				 micros (total) / options.blocks, percentile (times, 0.5), percentile (times, 0.99),
 				 percentile (times, 0.999), micros (times.back()), static_cast<unsigned long long> (allocations),
-				 automated.size(), static_cast<unsigned long long> (layers), floor.tickMicros, floor.timerMicros);
+				 automated.size(), static_cast<unsigned long long> (layers), static_cast<unsigned long long> (windows),
+				 static_cast<unsigned long long> (aborts), floor.tickMicros, floor.timerMicros);
 	std::fflush (stdout);
 	return allocations;
 }
