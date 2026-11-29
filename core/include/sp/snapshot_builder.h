@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 #include "sp/domain.h"
@@ -22,6 +23,37 @@ struct ArmedTrack {
     Role role = Role::Track;
     std::string group;
 };
+
+// Masking and mix_check count only leaf tracks. A group or the master carries other tracks' audio, so it would
+// count that audio twice. Unknown counts as a leaf, because most hosts state no role and the user may pick none.
+constexpr bool is_leaf(Role role) noexcept { return role == Role::Track || role == Role::Unknown; }
+
+// C2 masking, as docs/spikes/05-telemetry-dsp.md defines it. The cells of each band, round(3 log2(hi/lo)).
+inline constexpr BandArray<int> kCellsInBand{5, 6, 3, 6, 3, 3, 4};
+
+// One leaf track's cells over the window. Frame t of every track is the same timeline sample.
+struct MaskingTrack {
+    TrackId id;
+    const CellMatrix* cells;
+};
+
+// One pair's C2 overlap in each band, over the frames that every track has:
+//   10 log10(2 * sum over frames and the band's cells of min(P_a, P_b) / the same sum of every track's P).
+// -infinity in a band that is not within 30 dB of both tracks' loudest band.
+struct PairOverlap {
+    std::size_t a = 0, b = 0;          // indices into the input, a < b
+    BandArray<double> overlap_db{};
+    BandArray<double> a_minus_b_db{};  // a's band level minus b's
+};
+std::vector<PairOverlap> c2_overlaps(std::span<const MaskingTrack> tracks);
+
+// Every pair and band at -10 dB or more, graded high from -3, medium from -6 and low from -10. The louder track
+// comes first. Strongest first, at most 10.
+std::vector<MaskingAlert> masking_alerts(std::span<const MaskingTrack> tracks);
+
+// Per band, the master minus the power sum of the leaf tracks, judged in the bands within 30 dB of the loudest
+// band of either. Ok when every judged band is within 1.5 dB. Unknown with no leaf track. -120 dB is silence.
+MixCheck mix_check(const BandArray<double>& master_db, std::span<const BandArray<double>> leaves_db);
 
 class SnapshotBuilder {
 public:

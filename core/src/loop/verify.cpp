@@ -106,6 +106,13 @@ double unexplained_mix_shift(const Snapshot& before, const Snapshot& after) {
 	return worst;
 }
 
+// mix_check sums the tracks that reported, so two windows compare only when the same tracks reported in both.
+// A lost track is track_lost, not a moved fader.
+bool same_tracks(const Snapshot& before, const Snapshot& after) {
+	return before.tracks().size() == after.tracks().size() &&
+	       std::all_of(before.tracks().begin(), before.tracks().end(), [&](const TrackReading& t) { return find_track(after, t.id) != nullptr; });
+}
+
 } // namespace
 
 VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& limits) {
@@ -174,7 +181,8 @@ VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& lim
 			     std::format("{} was edited by hand between the baseline and verify windows.", name_of(after, stamp.id)),
 			     stamp.id);
 
-	if (before.mix_check().status != MixCheckStatus::Unknown && after.mix_check().status != MixCheckStatus::Unknown)
+	if (before.mix_check().status != MixCheckStatus::Unknown && after.mix_check().status != MixCheckStatus::Unknown &&
+	    same_tracks(before, after))
 		if (const double shift = unexplained_mix_shift(before, after); shift > limits.mix_check_suspect_db)
 			note(Weight::Invalidates, "mix_check_changed",
 			     std::format("The master moved {:.1f} dB against the tracks with no track move to explain it. "

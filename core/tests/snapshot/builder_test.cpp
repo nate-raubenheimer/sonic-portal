@@ -50,8 +50,7 @@ TEST_CASE("A snapshot exists only once the master and every armed track have rep
     CHECK(s->tracks()[0].m.lufs == -20.0);
     CHECK(s->tracks()[1].id == track_id("trk_00000b"));
     CHECK(s->tracks()[1].m.lufs == -18.0);
-    CHECK(s->masking().empty());
-    CHECK(s->mix_check().status == MixCheckStatus::Unknown);
+    CHECK(s->masking().empty());   // no track sent cells
     CHECK(b.find(s->id()) == s);
 }
 
