@@ -147,13 +147,23 @@ TEST_CASE("A track that disconnects is lost, and a ping reaches a registered tra
 	CHECK(r.audit.count("track_lost") == 1);
 }
 
-TEST_CASE("HTTP on the hub port gets 404 until the MCP endpoint exists") {
+TEST_CASE("POST /mcp on the hub port reaches the hub with the token, and other paths get 404") {
 	Rig r;
-	RawClient http(r.server.port());
-	REQUIRE(r.say(http, "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}"));
-	std::string got;
-	r.pump([&] { got += http.drain(); return http.eof(); });
-	CHECK(got.starts_with("HTTP/1.1 404"));
+	auto post = [&](const std::string& path, const std::string& auth) {
+		const std::string body = R"({"jsonrpc":"2.0","id":1,"method":"ping"})";
+		RawClient http(r.server.port());
+		REQUIRE(r.say(http, "POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n" + auth + "Content-Length: " +
+		                        std::to_string(body.size()) + "\r\n\r\n" + body));
+		std::string got;
+		r.pump([&] { got += http.drain(); return http.eof(); });
+		return got;
+	};
+	const std::string bearer = "Authorization: Bearer " + r.token.read_or_create() + "\r\n";
+	CHECK(post("/mcp", "").starts_with("HTTP/1.1 401"));
+	const std::string ok = post("/mcp", bearer);
+	CHECK(ok.starts_with("HTTP/1.1 200"));
+	CHECK(ok.ends_with(R"({"jsonrpc":"2.0","id":1,"result":{}})"));
+	CHECK(post("/other", bearer).starts_with("HTTP/1.1 404"));
 }
 
 TEST_CASE("run() logs the hub thread's CPU share once per period and stops when asked") {
