@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """P25's live box: an MCP client reads sp-hubd's mix with sp_status. No DAW, so this is not a REAPER scenario.
 
-Starts sp-hubd with a fresh token file and 4 fake tracks (Kick, Snare, Bass, Vocal), then checks the
+Starts sp-hubd with a fresh token file and 4 fake tracks (Kick, Snare, Bass, Vocal), each with its fader
+close enough to the +12 dB ceiling that its level reach differs from the others', then checks the
 endpoint over HTTP: 401 without the token, 403 for a foreign Origin, 405 for GET, 404 off /mcp,
 server/discover answered, initialize echoing each version, 202 for a notification, tools/list holding
 sp_status alone, and sp_status listing the 4 tracks.
@@ -9,8 +10,9 @@ sp_status alone, and sp_status listing the 4 tracks.
 With --clients it also runs two real clients against the same hub, each with a config file in the run
 directory, so no user MCP config is read or changed:
   - Claude Code: claude -p --strict-mcp-config --mcp-config <generated> --allowedTools mcp__sp__sp_status.
-    Pass: its reply names the 4 tracks and the first track's level reach from sp_status, and the hub
-    log shows server/discover answered, not -32601.
+    Pass: its reply names the 4 tracks and the level reach of the track sp_status lists first, which no
+    other track shares, the hub log shows server/discover answered, not -32601, and sp_status was called
+    exactly once.
   - MCP Inspector CLI --method tools/list. Pass: exactly one tool.
 Both need the network and Claude Code needs a login, so ctest runs the scenario without --clients.
 
@@ -34,7 +36,9 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_registry import RUNS, VERIFY, Proc, faketrack  # noqa: E402
 
-NAMES = ["Kick", "Snare", "Bass", "Vocal"]
+# Level reach hi is 12 dB minus the fader, so each track's is its own: 2.5, 2, 1.5 and 1 dB.
+TRACKS = {"Kick": 9.5, "Snare": 10.0, "Bass": 10.5, "Vocal": 11.0}
+NAMES = list(TRACKS)
 VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"]
 INSPECTOR = "@modelcontextprotocol/inspector@2.14.0"
 PROMPT = "Call sp_status once. Reply with the track names and the level reach of the first track."
@@ -173,10 +177,14 @@ def main() -> int:
         if port is None:
             checks.append(("sp-hubd listening", False, "no listening line within 10 s"))
         else:
-            children += [faketrack(run_dir, name.lower(), port, token, "--name", name) for name in NAMES]
+            children += [faketrack(run_dir, name.lower(), port, token, "--name", name, "--level-db", str(level))
+                         for name, level in TRACKS.items()]
             status = wait_tracks(port, token, len(NAMES))
             names = [t["name"] for t in status["tracks"]] if status else []
-            checks.append(("sp_status lists the 4 fake tracks", sorted(names) == sorted(f"{n} 1" for n in NAMES), f"{names}"))
+            his = [t["reach"]["level_db"]["hi"] for t in status["tracks"]] if status else []
+            checks.append(("sp_status lists the 4 fake tracks, each with its own level reach",
+                           sorted(names) == sorted(f"{n} 1" for n in NAMES) and len(set(his)) == len(NAMES),
+                           f"{names}, level reach hi {his}"))
             if status:
                 with open(os.path.join(run_dir, "sp_status.json"), "w") as f:
                     json.dump(status, f, indent=2)

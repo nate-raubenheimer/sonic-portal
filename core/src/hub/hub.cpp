@@ -13,14 +13,6 @@ namespace {
 
 using nlohmann::json;
 
-// Looks at every byte whatever the first difference, so the time taken does not leak the token.
-bool same_token(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    unsigned char diff = 0;
-    for (std::size_t i = 0; i < a.size(); ++i) diff |= static_cast<unsigned char>(a[i] ^ b[i]);
-    return diff == 0;
-}
-
 // The highest major both sides speak, or nullopt when the ranges do not overlap.
 std::optional<int> negotiate(wire::ProtoRange hub, wire::ProtoRange track) {
     const int top = std::min(hub.max, track.max);
@@ -112,17 +104,27 @@ Millis Hub::next_due() const noexcept {
 
 std::vector<Event> Hub::take_events() { return std::exchange(events_, {}); }
 
-// Token, then protocol, then session, then the registry. A refused hello learns nothing past the
-// first check it fails.
-void Hub::answer(const PendingHello& p) {
-    const wire::Hello& h = p.hello;
+// Reads the token file on every check, so a rotated token takes effect at once. An unreadable or empty
+// file refuses everyone. Looks at every byte whatever the first difference, so the time taken does not
+// leak the token.
+bool Hub::token_matches(std::string_view presented) {
     std::string token;
     try {
         token = token_.read_or_create();
     } catch (const std::exception& e) {
         write_audit(audit_, clock_.now(), tracks_.size(), {{"ev", "token_unreadable"}, {"why", e.what()}});
     }
-    if (token.empty() || !same_token(h.token, token)) {
+    if (token.empty() || presented.size() != token.size()) return false;
+    unsigned char diff = 0;
+    for (std::size_t i = 0; i < token.size(); ++i) diff |= static_cast<unsigned char>(presented[i] ^ token[i]);
+    return diff == 0;
+}
+
+// Token, then protocol, then session, then the registry. A refused hello learns nothing past the
+// first check it fails.
+void Hub::answer(const PendingHello& p) {
+    const wire::Hello& h = p.hello;
+    if (!token_matches(h.token)) {
         refuse(p.conn, wire::RejectCode::BadToken, "The token does not match this install's token file.", p.id);
         return;
     }
