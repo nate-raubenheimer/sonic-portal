@@ -53,7 +53,7 @@ std::vector<Case> every_state() {
 		{"settling", Settling{trial(), {}, {}}, std::nullopt},
 		{"awaiting_decision", AwaitingDecision{trial(), baseline(), {}, {}}, std::nullopt},
 		{"committing", Committing{trial(), baseline(), {}, {}, {}}, std::nullopt},
-		{"rolling_back", RollingBack{trial(), RollbackCause::Verdict, {}, {}, std::nullopt}, std::nullopt},
+		{"rolling_back", RollingBack{trial(), RollbackCause::Verdict, {}, {}, std::nullopt, nullptr}, std::nullopt},
 		{"paused", Paused{PauseReason::IterationCap, baseline()}, std::nullopt},
 		{"faulted", Faulted{"hub error"}, std::nullopt},
 	};
@@ -86,12 +86,12 @@ TEST_CASE("measuring, applying, settling, committing, rolling_back, or refusal t
 		{"applying", Applying{trial(), {}, {}}, std::nullopt},
 		{"settling", Settling{trial(), {}, {}}, std::nullopt},
 		{"committing", Committing{trial(), baseline(), {}, {}, {}}, std::nullopt},
-		{"rolling_back", RollingBack{trial(), RollbackCause::Verdict, {}, {}, std::nullopt}, std::nullopt},
+		{"rolling_back", RollingBack{trial(), RollbackCause::Verdict, {}, {}, std::nullopt, nullptr}, std::nullopt},
 		{"trial_pending while applying", Applying{trial(), {}, {}}, Rejection::TrialPending},
 		{"trial_pending while settling", Settling{trial(), {}, {}}, Rejection::TrialPending},
 		{"trial_pending while committing", Committing{trial(), baseline(), {}, {}, {}}, Rejection::TrialPending},
 		{"trial_pending while rolling back",
-		 RollingBack{trial(), RollbackCause::AgentRequested, {}, {}, std::nullopt}, Rejection::TrialPending},
+		 RollingBack{trial(), RollbackCause::AgentRequested, {}, {}, std::nullopt, nullptr}, Rejection::TrialPending},
 		{"trial_pending while verify waits for playback",
 		 WaitingForPlayback{WaitReason::TransportJumped, trial(), std::nullopt}, Rejection::TrialPending},
 	});
