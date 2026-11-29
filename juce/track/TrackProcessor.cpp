@@ -4,18 +4,33 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 namespace
 {
 // Host automation and edits ramp over 20 ms (architecture section 3).
 constexpr double automationRampSeconds = 0.020;
 constexpr int playheadLogHz = 10;
+// A host that has not called processBlock for this long is suspended, as track_state reports it.
+constexpr juce::uint32 suspendedAfterMs = 1000;
+
+sp::TrackUid mintUid()
+{
+	std::random_device random;
+	sp::TrackUid uid;
+	for (auto& byte : uid.u.bytes)
+		byte = static_cast<std::uint8_t> (random());
+	return uid;
+}
 } // namespace
 
 TrackProcessor::TrackProcessor()
 	: AudioProcessor (BusesProperties()
 						  .withInput ("Input", juce::AudioChannelSet::stereo())
-						  .withOutput ("Output", juce::AudioChannelSet::stereo()))
+						  .withOutput ("Output", juce::AudioChannelSet::stereo())),
+	  uid (mintUid()),
+	  userRev (static_cast<std::uint32_t> (std::random_device {}())),
+	  net (log, *this, uid, [this] { return netState(); })
 {
 	startTimerHz (playheadLogHz);
 }
@@ -43,6 +58,8 @@ void TrackProcessor::prepareToPlay (double sampleRate, int maximumExpectedSample
 	monoScratch.assign (monoOutput ? static_cast<std::size_t> (std::max (maximumExpectedSamplesPerBlock, 1)) : 0, 0.0f);
 	strip.prepare (sampleRate, getMainBusNumInputChannels() == 1 ? sp::InputLayout::Mono : sp::InputLayout::Stereo);
 	strip.reset (targets());
+	preparedRate = sampleRate;
+	preparedLatency = getLatencySamples();
 }
 
 void TrackProcessor::releaseResources()
@@ -61,6 +78,7 @@ sp::rt::RtParams TrackProcessor::targets() noexcept
 void TrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) SP_NONBLOCKING
 {
 	log.noteBlock (buffer.getNumSamples());
+	blocks.fetch_add (1, std::memory_order_relaxed);
 	if (auto* head = getPlayHead())
 		if (const auto position = head->getPosition())
 			playhead.store (sp::readPlayhead (*position));
@@ -139,6 +157,25 @@ void TrackProcessor::setUserInfo (const sp::UserInfo& user)
 	const auto now = sp::describe (info);
 	lock.unlock();
 	log.write ("track_info", now);
+}
+
+sp::wire::TrackState TrackProcessor::netState()
+{
+	sp::wire::TrackState state;
+	state.info = trackInfo();
+	state.user = params.read();
+	state.agent = controller.agentState();
+	state.user_rev = userRev;
+	state.sample_rate = preparedRate;
+	state.latency_samples = preparedLatency;
+	const auto now = juce::Time::getMillisecondCounter();
+	if (const auto count = blocks.load (std::memory_order_relaxed); count != netBlocks)
+	{
+		netBlocks = count;
+		netBlocksMovedMs = now;
+	}
+	state.suspended = netBlocks == 0 || now - netBlocksMovedMs >= suspendedAfterMs;
+	return state;
 }
 
 void TrackProcessor::timerCallback()

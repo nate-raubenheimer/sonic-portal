@@ -3,6 +3,7 @@
 #include "common/EventLog.h"
 #include "common/HostInfo.h"
 #include "track/TrackController.h"
+#include "track/TrackNet.h"
 #include "track/TrackParams.h"
 
 #include "sp/strip.h"
@@ -10,13 +11,15 @@
 #include <clap-juce-extensions/clap-juce-extensions.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <vector>
 
 // SP Track: a channel strip (level, pan, M/S width, 5-band EQ) whose host parameters are the user
 // layer. No editor yet: hosts show their generic one. It also learns its track's name, colour, index
-// and role from the host, and logs the playhead.
+// and role from the host, logs the playhead, and reports itself to the hub from its net thread.
 class TrackProcessor final : public juce::AudioProcessor,
 							 public clap_juce_extensions::clap_properties,
 							 public clap_juce_extensions::clap_juce_audio_processor_capabilities,
@@ -57,12 +60,16 @@ public:
 	sp::TrackInfo trackInfo() const;
 	// The role picker and name override. Saved in plugin state, never as a host parameter.
 	void setUserInfo (const sp::UserInfo&);
+	// The link to the hub, for the track window. Thread safe.
+	sp::net::LinkStatus linkStatus() const { return net.status(); }
 
 private:
 	void report (const sp::HostReport&);
 	void timerCallback() override; // logs the playhead when it changes
 	// This block's strip targets: effective (user, agent layer), with pan held at centre on a mono output.
 	sp::rt::RtParams targets() noexcept;
+	// What track_state reports. Runs on the net thread.
+	sp::wire::TrackState netState();
 
 	sp::EventLog log { "track", *this };
 	sp::TrackParams params { *this };
@@ -77,6 +84,19 @@ private:
 	std::unique_ptr<juce::VST3ClientExtensions> vst3Info = sp::makeVst3Info ([this] (const sp::HostReport& r) { report (r); });
 	sp::rt::SeqCell<sp::Playhead> playhead; // audio thread to timerCallback
 	sp::Playhead loggedPlayhead;
+
+	// Written in prepareToPlay and processBlock, read by the net thread.
+	std::atomic<double> preparedRate { 0.0 };
+	std::atomic<std::int32_t> preparedLatency { 0 };
+	std::atomic<std::uint64_t> blocks { 0 };
+	// Net thread only: when the block count last moved, to tell when the host stopped calling processBlock.
+	std::uint64_t netBlocks = 0;
+	juce::uint32 netBlocksMovedMs = 0;
+	// P31 saves the uid in plugin state and bumps user_rev on a user edit. Until then both are per instance.
+	sp::TrackUid uid;
+	std::uint32_t userRev = 0;
+	// Last, so the net thread stops before anything it reads is destroyed.
+	sp::TrackNet net;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackProcessor)
 };
