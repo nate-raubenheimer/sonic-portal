@@ -1,7 +1,9 @@
 #pragma once
 
+#include "common/AnalysisThread.h"
 #include "common/EventLog.h"
 #include "common/HostInfo.h"
+#include "common/WindowCapture.h"
 #include "track/TrackController.h"
 #include "track/TrackNet.h"
 #include "track/TrackParams.h"
@@ -20,7 +22,8 @@
 // SP Track: a channel strip (level, pan, M/S width, 5-band EQ) whose host parameters are the user
 // layer, plus the agent layer the hub sets, which it saves with the project. No editor yet: hosts show
 // their generic one. It also learns its track's name, colour, index and role from the host, logs the
-// playhead, and reports itself to the hub from its net thread.
+// playhead, reports itself to the hub from its net thread, and measures the windows the hub arms on
+// its output, after the strip.
 class TrackProcessor final : public juce::AudioProcessor,
 							 public sp::AgentInbox,
 							 public clap_juce_extensions::clap_properties,
@@ -70,8 +73,12 @@ public:
 	sp::wire::LayerAck layer_set (const sp::wire::LayerSet&) override;
 	void agent_enable (bool enabled) override;
 	void hub_link (bool registered, sp::Millis now) override;
+	void window_arm (const sp::WindowSpec&) override;
+	void window_cancel (sp::WindowId) override;
+	std::vector<sp::WindowReport> window_reports() override { return analysis.take(); }
 
 private:
+	void windowFinished (const sp::AnalysisThread::Finished&); // logs it and wakes the net thread
 	void report (const sp::HostReport&);
 	void timerCallback() override; // logs the playhead when it changes
 	// This block's strip targets: effective (user, agent layer), with pan held at centre on a mono output.
@@ -87,6 +94,7 @@ private:
 	std::uint32_t automationRamp = 960; // 20 ms, set in prepareToPlay
 	double currentRate = 48000.0;		// set in prepareToPlay
 	std::uint32_t agentSeq = 0;			// audio thread: the last agent move it started
+	std::int64_t agentRampLeft = 0;		// audio thread: samples left of that move's ramp
 	sp::UserRev userRev;				// audio thread
 	std::atomic<std::uint32_t> userRevNow; // userRev.rev() for the net thread
 	bool monoOutput = false;
@@ -105,6 +113,11 @@ private:
 	// Net thread only: when the block count last moved, to tell when the host stopped calling processBlock.
 	std::uint64_t netBlocks = 0;
 	juce::uint32 netBlocksMovedMs = 0;
+
+	// Windows. The ring is sized in prepareToPlay, where the analysis thread starts.
+	sp::rt::SampleRing ring;
+	sp::WindowCapture capture { ring };
+	sp::AnalysisThread analysis { ring, [this] (const sp::AnalysisThread::Finished& done) { windowFinished (done); } };
 	// Last, so the net thread stops before anything it reads is destroyed.
 	sp::TrackNet net;
 
