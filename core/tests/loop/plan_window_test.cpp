@@ -5,7 +5,7 @@ using namespace sp;
 
 namespace {
 
-TransportView playing_at(std::int64_t position, std::variant<LoopUnknown, LoopRange> loop = LoopUnknown{}) {
+TransportView playing_at(std::int64_t position, LoopInfo loop = LoopUnknown{}) {
 	TransportView t;
 	t.playing = true;
 	t.position = {position};
@@ -66,6 +66,10 @@ TEST_CASE("A stopped transport gives no window") {
 	TransportView t = playing_at(100'000);
 	t.playing = false;
 	CHECK_FALSE(plan_window(t, LoopConfig{}, WindowId{1}, std::nullopt));
+}
+
+TEST_CASE("Looping off while playing gives no window, so baseline and verify never hear different music") {
+	CHECK_FALSE(plan_window(playing_at(100'000, LoopOff{}), LoopConfig{}, WindowId{1}, std::nullopt));
 }
 
 TEST_CASE("LoopUnknown uses fallback_bars from tempo and time signature") {

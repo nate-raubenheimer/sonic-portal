@@ -6,11 +6,17 @@ namespace {
 
 template <class... F> struct overloaded : F... { using F::operator()...; };
 
-// Arms a baseline window when the transport plays. Otherwise the human has to press play first.
+bool loop_off(const TransportView& t) { return std::holds_alternative<LoopOff>(t.loop); }
+
+// Arms a baseline window when plan_window gives one. Otherwise the human has to press play, or set a
+// loop when the host plays with its loop switch off.
 LoopState start_baseline(LoopModel& m, const LoopConfig& cfg, std::optional<std::int32_t> loops,
                          std::vector<Effect>& fx) {
 	const auto spec = plan_window(m.transport, cfg, WindowId{m.next_window}, loops);
-	if (!spec) return WaitingForPlayback{WaitReason::NotPlaying, std::nullopt, loops};
+	if (!spec) {
+		const bool set_loop = m.transport.playing && loop_off(m.transport);
+		return WaitingForPlayback{set_loop ? WaitReason::LoopUnknown : WaitReason::NotPlaying, std::nullopt, loops};
+	}
 	++m.next_window;
 	fx.emplace_back(FxArmWindow{*spec});
 	MeasureProgress progress{};
@@ -65,12 +71,12 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 			if (e.fresh) return start_baseline(m, cfg, e.loops, fx);
 			return r;
 		},
-		[&](WaitingForPlayback w, const EvTransport& e) -> LoopState {
-			if (!e.view.playing || w.resume_verify) return w;
+		[&](WaitingForPlayback w, const EvTransport&) -> LoopState {
+			if (w.resume_verify) return w;
 			return start_baseline(m, cfg, w.loops, fx);
 		},
 		[&](MeasuringBaseline measuring, const EvTransport& e) -> LoopState {
-			if (e.view.playing && e.view.jump_epoch == before.jump_epoch) return measuring;
+			if (e.view.playing && !loop_off(e.view) && e.view.jump_epoch == before.jump_epoch) return measuring;
 			return restart_baseline(m, cfg, measuring, fx);
 		},
 		[&](MeasuringBaseline measuring, const EvProgress& e) -> LoopState {
