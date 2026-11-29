@@ -90,7 +90,7 @@ void Spectrum::frame() {
 }
 
 Bands::Bands(double fs, std::size_t window)
-    : spectrum_(fs, fft_points(fs, 16384), {kBandEdgesHz.begin(), kBandEdgesHz.end()}, window) {}
+    : spectrum_(fs, fft_points(fs, kBandPointsAt48k), {kBandEdgesHz.begin(), kBandEdgesHz.end()}, window) {}
 
 BandArray<double> Bands::powers() const {
     BandArray<double> p{};
