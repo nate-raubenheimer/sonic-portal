@@ -10,31 +10,12 @@
 #include "sp/net/poll_loop.h"
 #include "test_support.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <time.h>
-#endif
-
 using namespace sp::net;
 using sp::net::test::bind_test_listener;
 using sp::net::test::pump;
 using sp::net::test::Recorder;
 
 namespace {
-
-double thread_cpu_ms() {
-#ifdef _WIN32
-	FILETIME created, exited, kernel, user;
-	GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
-	auto ticks = [](FILETIME f) { return (static_cast<unsigned long long>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
-	return static_cast<double>(ticks(kernel) + ticks(user)) / 1e4;
-#else
-	timespec t{};
-	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
-	return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
-#endif
-}
 
 constexpr std::size_t kTracks = 32;
 constexpr std::size_t kWindowResultBytes = 45 * 1000;

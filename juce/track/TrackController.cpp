@@ -9,6 +9,12 @@ TrackController::TrackController()
 	publish();
 }
 
+AgentState TrackController::agentState() const
+{
+	const std::scoped_lock lock (mutex);
+	return state;
+}
+
 void TrackController::publish()
 {
 	published.publish (state.enabled ? state.active() : AgentLayer {});
