@@ -30,7 +30,7 @@ public:
 	// One block as the host described it.
 	struct Block
 	{
-		std::optional<std::int64_t> timeline; // the block's first sample on the host timeline, if the host gave one
+		std::optional<std::int64_t> timeline = std::nullopt; // the block's first sample on the host timeline, if the host gave one
 		bool playing = false;
 		bool looping = false;		 // the host says it loops: any move back is then a loop wrap
 		std::int64_t rampLeft = 0;	 // samples left of an agent ramp at the block's first sample

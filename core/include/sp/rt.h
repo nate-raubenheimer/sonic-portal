@@ -128,7 +128,7 @@ struct BlockMeta {
     std::uint32_t num_samples = 0;                // any size up to the max block (REAPER splits at loop edges)
     std::uint32_t epoch = 0;                      // window this record belongs to
     std::uint32_t epoch_start_offset = kNoEpochStart; // set only on the block where the window starts
-    std::optional<wire::AbortReason> abort;       // set only on the record that ends the window early
+    std::optional<wire::AbortReason> abort = std::nullopt; // set only on the record that ends the window early
 };
 static_assert(std::is_trivially_copyable_v<BlockMeta>);
 
