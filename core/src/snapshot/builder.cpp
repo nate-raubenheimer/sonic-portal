@@ -56,10 +56,18 @@ std::shared_ptr<const Snapshot> SnapshotBuilder::complete_if_ready() {
     s->master_ = *w.master;
     s->tracks_.reserve(w.reporters.size());
     s->stamps_.reserve(w.reporters.size());
+    std::vector<MaskingTrack> cells;
+    std::vector<BandArray<double>> leaf_bands;
     for (const auto& r : w.reporters) {
         s->tracks_.push_back({r.track.stamp.id, r.track.name, r.track.role, r.track.group, r.result->metrics});
         s->stamps_.push_back(r.track.stamp);
+        if (!is_leaf(r.track.role)) continue;
+        leaf_bands.push_back(r.result->metrics.bands_db);
+        // A track with no frames sent no cells, and it would leave the other tracks no shared frame.
+        if (r.result->cells.frames() > 0) cells.push_back({r.track.stamp.id, &r.result->cells});
     }
+    s->masking_ = masking_alerts(cells);
+    s->mix_check_ = mix_check(w.master->bands_db, leaf_bands);
     open_.reset();
 
     kept_[(s->id_.v - 1) % kKept] = s;

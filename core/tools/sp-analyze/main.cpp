@@ -1,7 +1,10 @@
 // sp-analyze [--cells] <file.wav>: prints the Analyzer's metrics for a stereo WAV file as JSON, so a real
-// render can be checked against other meters and the oracle. --cells adds the masking cell matrix. Reads PCM
+// render can be checked against other meters and the oracle. --cells adds the masking cell matrix.
+// sp-analyze --masking <a.wav> <b.wav> ...: the C2 overlap of every pair of files in every band (null where the
+// band does not count for the pair) and the masking alerts a snapshot of those tracks would carry. Reads PCM
 // 16, 24 and 32 bit, and float 32 and 64 bit.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -13,6 +16,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include "sp/analyzer.h"
+#include "sp/snapshot_builder.h"
 
 namespace {
 
@@ -104,10 +108,60 @@ std::optional<Wav> read_wav(const std::string& path, std::string& error) {
 
 } // namespace
 
+// --masking: each file is one leaf track of the same window, and frame t of every file is the same sample.
+int masking(int count, char** paths) {
+    using Json = nlohmann::ordered_json;
+    std::vector<sp::CellMatrix> cells;
+    double rate = 0;
+    for (int i = 0; i < count; ++i) {
+        std::string error;
+        const std::optional<Wav> wav = read_wav(paths[i], error);
+        if (wav && rate != 0 && wav->sample_rate != rate) error = "every file needs the first file's sample rate";
+        if (!wav || !error.empty()) {
+            std::fprintf(stderr, "sp-analyze: %s: %s\n", paths[i], error.c_str());
+            return 1;
+        }
+        rate = wav->sample_rate;
+        sp::Analyzer analyzer(wav->sample_rate);
+        analyzer.push(wav->left.data(), wav->right.data(), wav->left.size());
+        cells.push_back(analyzer.cells());
+    }
+    std::vector<sp::MaskingTrack> tracks;
+    for (int i = 0; i < count; ++i) {
+        char id[11];
+        std::snprintf(id, sizeof id, "trk_%06x", i + 1);
+        tracks.push_back({*sp::TrackId::parse(id), &cells[static_cast<std::size_t>(i)]});
+    }
+    const auto file_of = [&](const sp::TrackId& id) {
+        const auto it = std::find_if(tracks.begin(), tracks.end(), [&](const sp::MaskingTrack& t) { return t.id == id; });
+        return paths[it - tracks.begin()];
+    };
+    Json pairs = Json::array(), alerts = Json::array();
+    for (const auto& p : sp::c2_overlaps(tracks)) {
+        Json overlap;
+        for (int b = 0; b < sp::kBands; ++b)
+            overlap[sp::kBandNames[b]] = std::isfinite(p.overlap_db[b]) ? Json(p.overlap_db[b]) : Json();
+        pairs.push_back({{"files", {paths[p.a], paths[p.b]}}, {"overlap_db", overlap}});
+    }
+    constexpr std::array<const char*, 3> kSeverity{"low", "medium", "high"};
+    for (const auto& a : sp::masking_alerts(tracks))
+        alerts.push_back({{"band", sp::kBandNames[static_cast<std::size_t>(a.band)]},
+                          {"files", {file_of(a.tracks[0]), file_of(a.tracks[1])}},
+                          {"overlap_db", a.overlap_db},
+                          {"level_diff_db", a.level_diff_db},
+                          {"severity", kSeverity[static_cast<std::size_t>(a.severity)]}});
+    std::size_t frames = cells[0].frames();
+    for (const auto& c : cells) frames = std::min(frames, c.frames());
+    const Json out{{"frames", frames}, {"pairs", pairs}, {"alerts", alerts}};
+    std::printf("%s\n", out.dump(1).c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 4 && std::strcmp(argv[1], "--masking") == 0) return masking(argc - 2, argv + 2);
     const bool with_cells = argc == 3 && std::strcmp(argv[1], "--cells") == 0;
     if (argc != 2 && !with_cells) {
-        std::fprintf(stderr, "usage: sp-analyze [--cells] <file.wav>\n");
+        std::fprintf(stderr, "usage: sp-analyze [--cells] <file.wav>\n       sp-analyze --masking <a.wav> <b.wav> ...\n");
         return 2;
     }
     const char* path = argv[argc - 1];

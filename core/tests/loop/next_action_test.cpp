@@ -72,12 +72,39 @@ TEST_CASE("idle, or refusal no_baseline or stale_snapshot: call_measure") {
 	});
 }
 
+namespace {
+
+// A baseline whose two tracks share the upper mids, `gap_db` apart, so it carries one masking alert.
+std::shared_ptr<const Snapshot> masked_baseline(double gap_db) {
+	test::FixtureTrack a{"trk_0000a1"}, b{"trk_0000b2"};
+	a.cells = test::band_cells(Band::UpperMid, -20.0);
+	b.cells = test::band_cells(Band::UpperMid, -20.0 - gap_db);
+	SnapshotBuilder builder;
+	return test::build_snapshot(builder, Metrics{}, {a, b});
+}
+
+} // namespace
+
 TEST_CASE("ready with budget left: propose_move, or stop when the baseline has no medium or high masking alert") {
 	REQUIRE(baseline()->masking().empty());
 	check_row(NextAction::Stop, {
 		{"ready, no alerts", Ready{baseline()}, std::nullopt},
 		{"ready, no alerts, move refused within_deadband", Ready{baseline()}, Rejection::WithinDeadband},
 	});
+
+	const auto high = masked_baseline(0.0), medium = masked_baseline(6.0), low = masked_baseline(12.0);
+	REQUIRE(high->masking().size() == 1);
+	REQUIRE(high->masking()[0].severity == Severity::High);
+	REQUIRE(medium->masking().size() == 1);
+	REQUIRE(medium->masking()[0].severity == Severity::Medium);
+	REQUIRE(low->masking().size() == 1);
+	REQUIRE(low->masking()[0].severity == Severity::Low);
+	check_row(NextAction::ProposeMove, {
+		{"ready, high alert", Ready{high}, std::nullopt},
+		{"ready, medium alert", Ready{medium}, std::nullopt},
+		{"ready, medium alert, move refused within_deadband", Ready{medium}, Rejection::WithinDeadband},
+	});
+	check_row(NextAction::Stop, {{"ready, low alert only", Ready{low}, std::nullopt}});
 }
 
 TEST_CASE("measuring, applying, settling, committing, rolling_back, or refusal trial_pending outside awaiting_decision: wait") {

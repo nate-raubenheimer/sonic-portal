@@ -1,13 +1,20 @@
 // bench-analyzer: analysis-thread CPU per second of 48 kHz stereo audio, pushed in random blocks of 15 to
 // 512 samples. Times the full Analyzer and each of its parts, interleaved, 5 runs each, as thread CPU time.
 // Exits 1 when the full Analyzer's median is above the limit (P20: 2% of one core).
+//
+// bench-analyzer masking: the hub's masking pass, masking_alerts() over 32 tracks' cells for an 8 s window,
+// 21 runs, as thread CPU time. Exits 1 when the median is above 20 ms (P21), because the pass runs on the hub
+// thread before each sp_measure reply.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <random>
 #include <string>
 #include <vector>
 #include "sp/analyzer.h"
+#include "sp/snapshot_builder.h"
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -76,9 +83,47 @@ struct Case {
     std::vector<double> percent;
 };
 
+// 32 tracks, each with the 375 cell frames that start inside an 8 s window at 48 kHz (hop 1024). The powers are
+// random, and each track sits 3 dB under the one before, so the loudest pairs raise alerts.
+int bench_masking() {
+    constexpr std::size_t kTracks = 32, kFrames = 384000 / 1024;
+    constexpr int kMaskingRuns = 21;
+    constexpr double kLimitMs = 20.0;
+    std::mt19937 rng(1);
+    std::exponential_distribution<float> power(1e4f);
+    std::vector<sp::CellMatrix> cells;
+    std::vector<sp::MaskingTrack> tracks;
+    for (std::size_t i = 0; i < kTracks; ++i) {
+        std::vector<float> data(kFrames * sp::kCells);
+        const float level = std::pow(10.0f, -0.3f * static_cast<float>(i));
+        for (float& p : data) p = level * power(rng);
+        cells.push_back(*sp::CellMatrix::make(kFrames, std::move(data)));
+    }
+    for (std::size_t i = 0; i < kTracks; ++i) {
+        char id[11];
+        std::snprintf(id, sizeof id, "trk_%06zx", i + 1);
+        tracks.push_back({*sp::TrackId::parse(id), &cells[i]});
+    }
+    std::vector<double> ms;
+    std::size_t sink = 0;
+    for (int r = 0; r < kMaskingRuns; ++r) {
+        const double t0 = thread_cpu_seconds();
+        sink += sp::masking_alerts(tracks).size();
+        ms.push_back((thread_cpu_seconds() - t0) * 1e3);
+    }
+    std::sort(ms.begin(), ms.end());
+    const double median = ms[kMaskingRuns / 2];
+    std::printf("masking_alerts over %zu tracks x %zu frames (%zu pairs), %d runs, thread CPU time (sink %zu)\n", kTracks,
+                kFrames, kTracks * (kTracks - 1) / 2, kMaskingRuns, sink);
+    std::printf("median %.3f ms, min %.3f, max %.3f\n", median, ms.front(), ms.back());
+    std::printf("%s: masking median %.3f ms against the %.0f ms limit\n", median > kLimitMs ? "FAIL" : "ok", median, kLimitMs);
+    return median > kLimitMs ? 1 : 0;
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "masking") == 0) return bench_masking();
     namespace d = sp::analyzer_detail;
     const Signal s = make_signal();
     std::vector<Case> cases{
