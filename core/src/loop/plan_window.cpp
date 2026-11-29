@@ -21,7 +21,7 @@ std::int64_t start_in_loop(std::int64_t earliest, const LoopRange& loop, std::in
 
 std::optional<WindowSpec> plan_window(const TransportView& t, const LoopConfig& cfg, WindowId id,
                                       std::optional<std::int32_t> loops) {
-	if (!t.playing) return std::nullopt;
+	if (!t.playing || std::holds_alternative<LoopOff>(t.loop)) return std::nullopt;
 
 	WindowSpec w{};
 	w.id = id;
