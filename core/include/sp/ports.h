@@ -15,6 +15,9 @@ namespace sp::ports {
 struct Clock {                      // wall clock for timeouts and leases only. Windows use samples.
     virtual ~Clock() = default;
     virtual Millis now() const = 0;
+    // CPU time the calling thread has used, for the hub's own perf log lines and nothing else.
+    // 0 where nothing measures it, as in the test fakes.
+    virtual double thread_cpu_ms() const { return 0.0; }
 };
 
 // Hub side of one track connection. Messages are already parsed and direction-checked.
@@ -23,6 +26,20 @@ struct TrackLink {
     virtual ~TrackLink() = default;
     virtual void send(ConnId to, const wire::Envelope<wire::ToTrack>& msg) = 0;   // non-blocking. Queues, drops the connection on overflow.
     virtual void close(ConnId c) = 0;
+};
+
+// One answer to a POST /mcp: 200 with a JSON-RPC response as the body, or with no body 202 for a
+// notification, 400 for an unknown protocol version and 401 for a bad token.
+struct McpReply {
+    int status = 200;
+    std::string body;
+};
+
+// Hub side of the MCP HTTP connections. The hub answers each request it is handed exactly once: at
+// once, or later for a long-poll call it parked.
+struct McpLink {
+    virtual ~McpLink() = default;
+    virtual void respond(ConnId c, McpReply reply) = 0;
 };
 
 // What the master processor publishes for the hub. Written by the audio thread through a seqlock,

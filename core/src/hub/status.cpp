@@ -51,6 +51,7 @@ mcp::StatusResponse status_of(const HubConfig& config, const std::vector<TrackEn
     r.project_label = config.info.label;
     r.phase = phase_of(loop.state);
     r.next_action = next_action(loop);
+    r.user_prompt = user_prompt(loop);
     r.transport = transport_status(loop.transport);
     r.budget = {loop.iterations_used, std::min(limits.iteration_cap, Limits::iteration_cap_ceiling)};
     r.limits = limits;

@@ -28,9 +28,9 @@ std::optional<std::string> string_at(const json& o, const char* key) {
     return it->get<std::string>();
 }
 
-// `result` is JSON text already, so a tool result is not parsed again to be wrapped.
-std::string response(const json& id, std::string_view result) {
-    return R"({"jsonrpc":"2.0","id":)" + id.dump() + R"(,"result":)" + std::string(result) + "}";
+// `id` and `result` are JSON text already, so a tool result is not parsed again to be wrapped.
+std::string response(std::string_view id, std::string_view result) {
+    return R"({"jsonrpc":"2.0","id":)" + std::string(id) + R"(,"result":)" + std::string(result) + "}";
 }
 
 std::string error(const json& id, int code, std::string_view message) {
@@ -57,14 +57,14 @@ bool served(std::string_view name) {
 
 } // namespace
 
-McpReply Hub::on_mcp(const McpRequest& r) {
+void Hub::on_mcp(ConnId c, const McpRequest& r) {
     json audit{{"ev", "mcp"}};
-    auto finish = [&](McpReply reply) {
+    auto finish = [&](ports::McpReply reply) {
         audit["status"] = reply.status;
         audit["t_ms"] = clock_.now().v;
         audit["tracks"] = tracks_.size();
         audit_.append(audit.dump());
-        return reply;
+        mcp_.respond(c, std::move(reply));
     };
     auto fail = [&](const json& id, int code, std::string_view message) {
         audit["error"] = code;
@@ -90,21 +90,21 @@ McpReply Hub::on_mcp(const McpRequest& r) {
     if (!params.is_object()) return fail(id, InvalidParams, "params must be an object.");
 
     if (m == "server/discover")
-        return finish({200, response(id, json{{"supportedVersions", kVersions},
-                                              {"capabilities", {{"tools", json::object()}}},
-                                              {"_meta", {{"io.modelcontextprotocol/serverInfo", server_info(config_)}}}}
-                                             .dump())});
+        return finish({200, response(id.dump(), json{{"supportedVersions", kVersions},
+                                                     {"capabilities", {{"tools", json::object()}}},
+                                                     {"_meta", {{"io.modelcontextprotocol/serverInfo", server_info(config_)}}}}
+                                                    .dump())});
     if (m == "initialize") {
         const std::optional<std::string> asked = string_at(params, "protocolVersion");
         const std::string version = asked && supported(*asked) ? *asked : std::string(kInitializeFallback);
         audit["version"] = version;
-        return finish({200, response(id, json{{"protocolVersion", version},
-                                              {"capabilities", {{"tools", json::object()}}},
-                                              {"serverInfo", server_info(config_)}}
-                                             .dump())});
+        return finish({200, response(id.dump(), json{{"protocolVersion", version},
+                                                     {"capabilities", {{"tools", json::object()}}},
+                                                     {"serverInfo", server_info(config_)}}
+                                                    .dump())});
     }
-    if (m == "ping") return finish({200, response(id, "{}")});
-    if (m == "tools/list") return finish({200, response(id, tools_list().dump())});
+    if (m == "ping") return finish({200, response(id.dump(), "{}")});
+    if (m == "tools/list") return finish({200, response(id.dump(), tools_list().dump())});
     if (m != "tools/call") return fail(id, MethodNotFound, "Method not found: " + m);
 
     const std::optional<std::string> name = string_at(params, "name");
@@ -116,11 +116,38 @@ McpReply Hub::on_mcp(const McpRequest& r) {
     const mcp::ParsedCall call = mcp::parse_call(tool, args == params.end() ? std::string() : args->dump());
 
     if (const auto* refused = std::get_if<mcp::Invalid>(&call))
-        return finish({200, response(id, mcp::tool_error(*refused, phase_of(loop_.state), next_action(loop_)))});
+        return finish({200, response(id.dump(), mcp::tool_error(*refused, phase_of(loop_.state), next_action(loop_)))});
     const auto* request = std::get_if<mcp::Request>(&call);
     if (request && std::holds_alternative<mcp::StatusRequest>(*request))
-        return finish({200, response(id, mcp::tool_result(status_of(config_, tracks_, loop_)))});
+        return finish({200, response(id.dump(), mcp::tool_result(status_of(config_, tracks_, loop_)))});
+    if (const auto* measure = request ? std::get_if<mcp::MeasureRequest>(request) : nullptr) {
+        poll_transport();   // a window planned now starts from where the playhead is, not where it was a turn ago
+        const Millis now = clock_.now();
+        const CallId call_id{next_call_++};
+        calls_.push_back({call_id, c, id.dump(), now});
+        dispatch(EvMeasure{call_id, measure->loops, measure->fresh, Millis{now.v + 1000 * std::int64_t{measure->wait_s}}});
+        return;
+    }
     return fail(id, InvalidParams, "Unknown tool: " + tool);
+}
+
+// FxCompleteCall: the parked sp_measure gets the loop as it is now. A call whose client hung up is gone.
+// reply_after_snapshot_ms is the wait from the snapshot to this reply, for a call parked before it.
+void Hub::complete(CallId call) {
+    const auto it = std::find_if(calls_.begin(), calls_.end(), [&](const ParkedMcp& p) { return p.call == call; });
+    if (it == calls_.end()) return;
+    const ParkedMcp parked = *it;
+    calls_.erase(it);
+    const mcp::MeasureResponse reply = measure_of(loop_, config_.masking_verified);
+    const Millis now = clock_.now();
+    json audit{{"ev", "mcp"}, {"method", "tools/call"}, {"tool", mcp::kToolMeasure}, {"status", 200}, {"t_ms", now.v},
+               {"tracks", tracks_.size()}, {"waited_ms", now.v - parked.parked_at.v}};
+    if (reply.snapshot) {
+        audit["snapshot"] = reply.snapshot->id.v;
+        if (parked.parked_at <= snapshot_at_) audit["reply_after_snapshot_ms"] = now.v - snapshot_at_.v;
+    }
+    audit_.append(audit.dump());
+    mcp_.respond(parked.conn, {200, response(parked.rpc_id, mcp::tool_result(reply))});
 }
 
 } // namespace sp::hub

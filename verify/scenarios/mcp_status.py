@@ -5,7 +5,7 @@ Starts sp-hubd with a fresh token file and 4 fake tracks (Kick, Snare, Bass, Voc
 close enough to the +12 dB ceiling that its level reach differs from the others', then checks the
 endpoint over HTTP: 401 without the token, 403 for a foreign Origin, 405 for GET, 404 off /mcp,
 server/discover answered, initialize echoing each version, 202 for a notification, tools/list holding
-sp_status alone, and sp_status listing the 4 tracks.
+sp_status and sp_measure (P26), and sp_status listing the 4 tracks.
 
 With --clients it also runs two real clients against the same hub, each with a config file in the run
 directory, so no user MCP config is read or changed:
@@ -13,7 +13,7 @@ directory, so no user MCP config is read or changed:
     Pass: its reply names the 4 tracks and the level reach of the track sp_status lists first, which no
     other track shares, the hub log shows server/discover answered, not -32601, and sp_status was called
     exactly once.
-  - MCP Inspector CLI --method tools/list. Pass: exactly one tool.
+  - MCP Inspector CLI --method tools/list. Pass: sp_status and sp_measure, in that order.
 Both need the network and Claude Code needs a login, so ctest runs the scenario without --clients.
 
 Evidence goes to verify/runs/mcp_status/<UTC time>/, or under $SP_VERIFY_RUNS. Exits 1 on any failed check.
@@ -42,11 +42,12 @@ NAMES = list(TRACKS)
 VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"]
 INSPECTOR = "@modelcontextprotocol/inspector@2.14.0"
 PROMPT = "Call sp_status once. Reply with the track names and the level reach of the first track."
+TOOLS = ["sp_status", "sp_measure"]   # every tool the hub serves, in tools/list order
 
 
 def post(port: int, body: str, headers: dict[str, str] | None = None, method: str = "POST",
-         path: str = "/mcp") -> tuple[int, dict[str, str], bytes]:
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+         path: str = "/mcp", timeout: float = 10) -> tuple[int, dict[str, str], bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     conn.request(method, path, body=body.encode(), headers={"Content-Type": "application/json", **(headers or {})})
     res = conn.getresponse()
     data = res.read()
@@ -54,9 +55,9 @@ def post(port: int, body: str, headers: dict[str, str] | None = None, method: st
     return res.status, {k.lower(): v for k, v in res.getheaders()}, data
 
 
-def rpc(port: int, token: str, method: str, params: dict | None = None) -> dict:
+def rpc(port: int, token: str, method: str, params: dict | None = None, timeout: float = 10) -> dict:
     msg = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
-    status, _, data = post(port, json.dumps(msg), {"Authorization": f"Bearer {token}"})
+    status, _, data = post(port, json.dumps(msg), {"Authorization": f"Bearer {token}"}, timeout=timeout)
     if status != 200:
         raise RuntimeError(f"{method} answered HTTP {status}")
     return json.loads(data)
@@ -118,7 +119,7 @@ def http_checks(port: int, token: str, hub: Proc) -> list[tuple[str, bool, str]]
     status, _, body = post(port, json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}), auth)
     checks.append(("202 for a notification", status == 202 and body == b"", f"HTTP {status}, {len(body)} body bytes"))
     tools = rpc(port, token, "tools/list")["result"]["tools"]
-    checks.append(("tools/list holds sp_status alone", [t["name"] for t in tools] == ["sp_status"], f"{[t['name'] for t in tools]}"))
+    checks.append(("tools/list holds sp_status and sp_measure", [t["name"] for t in tools] == TOOLS, f"{[t['name'] for t in tools]}"))
     return checks
 
 
@@ -158,7 +159,7 @@ def inspector_check(port: int, token: str, run_dir: str) -> tuple[str, bool, str
         tools = [t["name"] for t in json.loads(out.stdout)["tools"]]
     except (json.JSONDecodeError, KeyError, TypeError):
         tools = None
-    return ("MCP Inspector CLI tools/list shows exactly one tool", out.returncode == 0 and tools == ["sp_status"],
+    return ("MCP Inspector CLI tools/list shows sp_status and sp_measure", out.returncode == 0 and tools == TOOLS,
             f"exit {out.returncode}, tools {tools}")
 
 
