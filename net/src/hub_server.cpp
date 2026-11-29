@@ -38,8 +38,21 @@ void HubServer::run(const std::atomic<bool>& stop, Millis cpu_log_every) {
 
 void HubServer::on_line(PollLoop&, ConnId c, std::string_view line) { hub_.on_line(c, line); }
 
-// POST /mcp arrives with P25. Until then every request that passes the transport's checks is a 404.
-void HubServer::on_http(PollLoop& loop, ConnId c, HttpRequest) { loop.respond(c, status_response(404)); }
+// The transport has already answered a foreign Host or Origin with 403 and any method but POST with 405.
+void HubServer::on_http(PollLoop& loop, ConnId c, HttpRequest request) {
+	if (request.target != "/mcp") {
+		loop.respond(c, status_response(404));
+		return;
+	}
+	hub::McpReply reply = hub_.on_mcp({request.bearer_token(), request.header("mcp-protocol-version"), request.body});
+	if (reply.body.empty()) {
+		HttpResponse bare = reply.status == 202 ? HttpResponse{202, "", "", {}} : status_response(reply.status);
+		if (reply.status == 401) bare.headers.emplace_back("WWW-Authenticate", "Bearer");
+		loop.respond(c, bare);
+		return;
+	}
+	loop.respond(c, HttpResponse{reply.status, "application/json", std::move(reply.body), {}});
+}
 
 void HubServer::on_closed(PollLoop&, ConnId c, CloseReason) { hub_.on_closed(c); }
 

@@ -215,7 +215,8 @@
         "pan": {
           "type": "number",
           "minimum": -1,
-          "maximum": 1
+          "maximum": 1,
+          "description": "-1 to +1: -1 is hard left, 0 is centre, +1 is hard right."
         },
         "width_db": {
           "type": "number",
@@ -273,7 +274,8 @@
           "type": "number"
         },
         "pan": {
-          "type": "number"
+          "type": "number",
+          "description": "The agent's pan offset on the same -1 to +1 scale, where -1 is hard left."
         },
         "width_db": {
           "type": "number"
@@ -336,7 +338,8 @@
             "delta": {
               "type": "number",
               "minimum": -2,
-              "maximum": 2
+              "maximum": 2,
+              "description": "A pan delta on the -1 to +1 scale, where -1 is hard left: +0.25 moves a quarter of the way from centre to hard right."
             }
           },
           "required": [
@@ -449,7 +452,8 @@
               ]
             },
             "target": {
-              "type": "number"
+              "type": "number",
+              "description": "The value the metric should reach. In the metric's unit: dB for the *_db metrics, LUFS for lufs, none for phase_correlation (-1 to +1)."
             }
           },
           "required": [
@@ -482,7 +486,8 @@
               ]
             },
             "target": {
-              "type": "number"
+              "type": "number",
+              "description": "The value the metric should reach. In the metric's unit: dB for the *_db metrics, LUFS for lufs, none for phase_correlation (-1 to +1)."
             }
           },
           "required": [
@@ -722,10 +727,12 @@
                 "minimum": 0
               },
               "before": {
-                "type": "number"
+                "type": "number",
+                "description": "In the metric's unit: dB for the *_db metrics, LUFS for lufs, none for phase_correlation (-1 to +1)."
               },
               "after": {
-                "type": "number"
+                "type": "number",
+                "description": "In the metric's unit: dB for the *_db metrics, LUFS for lufs, none for phase_correlation (-1 to +1)."
               },
               "met": {
                 "type": "boolean"
@@ -782,10 +789,12 @@
                 "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Band"
               },
               "before": {
-                "type": "number"
+                "type": "number",
+                "description": "In the metric's unit: dB for the *_db metrics, LUFS for lufs, none for phase_correlation (-1 to +1)."
               },
               "after": {
-                "type": "number"
+                "type": "number",
+                "description": "In the metric's unit: dB for the *_db metrics, LUFS for lufs, none for phase_correlation (-1 to +1)."
               }
             },
             "required": [
@@ -927,7 +936,8 @@
           "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"
         },
         "pan": {
-          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange",
+          "description": "A pan delta on the -1 to +1 scale, where -1 is hard left: +0.25 moves a quarter of the way from centre to hard right."
         },
         "width_db": {
           "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/DeltaRange"

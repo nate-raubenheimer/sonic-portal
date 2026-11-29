@@ -8,6 +8,7 @@ gives every plugin its own process (Bitwig "Individually").
 
 usage:
   faketrack.py --port <port> (--token <hex> | --token-file <path>) [--count N] [--name <prefix>] [--uid <uuid>]
+               [--level-db <dB>]
 """
 from __future__ import annotations
 
@@ -27,9 +28,10 @@ def emit(**fields) -> None:
 
 
 class Track:
-    def __init__(self, index: int, port: int, token: str, name: str, uid: str):
+    def __init__(self, index: int, port: int, token: str, name: str, uid: str, level_db: float | None):
         self.index = index
         self.name = name
+        self.level_db = level_db
         self.uid = uid
         self.token = token
         self.seq = 0
@@ -55,6 +57,8 @@ class Track:
             for key in ("v", "id", "t", "re"):
                 state.pop(key, None)
             state["info"]["name"] = self.name
+            if self.level_db is not None:
+                state["user"]["level_db"] = self.level_db
             self.send("track_state", **state)
         elif t == "reject":
             emit(ev="reject", i=self.index, code=msg["code"], pid=os.getpid())
@@ -86,6 +90,7 @@ def main() -> int:
     ap.add_argument("--count", type=int, default=1)
     ap.add_argument("--name", default="Fake")
     ap.add_argument("--uid", help="the track uid, with --count 1. Default: a fresh uuid per track")
+    ap.add_argument("--level-db", type=float, help="the fader level the human set. Default: the example's -3 dB")
     args = ap.parse_args()
     if args.uid and args.count != 1:
         ap.error("--uid needs --count 1")
@@ -96,7 +101,7 @@ def main() -> int:
 
     sel = selectors.DefaultSelector()
     for i in range(args.count):
-        track = Track(i, args.port, token, f"{args.name} {i + 1}", args.uid or str(uuid.uuid4()))
+        track = Track(i, args.port, token, f"{args.name} {i + 1}", args.uid or str(uuid.uuid4()), args.level_db)
         sel.register(track.sock, selectors.EVENT_READ, track)
     open_tracks = args.count
     while open_tracks:
