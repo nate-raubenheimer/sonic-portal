@@ -23,3 +23,14 @@ if(NOT WIN32)
 	set_tests_properties(mcp.live PROPERTIES LABELS live)
 	set_tests_properties(mcp.perf PROPERTIES LABELS perf)
 endif()
+
+# P26's live box without --case1 and --clients (those need the oracle's venv, the network and a Claude Code
+# login), and its perf box.
+if(NOT WIN32)
+	set(scenario ${PROJECT_SOURCE_DIR}/verify/scenarios/mcp_measure.py)
+	add_test(NAME measure.live COMMAND Python3::Interpreter ${scenario} --hubd $<TARGET_FILE:sp-hubd>)
+	add_test(NAME measure.perf COMMAND Python3::Interpreter ${scenario} --hubd $<TARGET_FILE:sp-hubd> --perf)
+	set_tests_properties(measure.live measure.perf PROPERTIES RESOURCE_LOCK sp-ports)
+	set_tests_properties(measure.live PROPERTIES LABELS live)
+	set_tests_properties(measure.perf PROPERTIES LABELS perf)
+endif()
