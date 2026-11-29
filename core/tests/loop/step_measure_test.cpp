@@ -29,6 +29,20 @@ TransportView playing(std::int64_t position = 0, std::uint64_t jump_epoch = 0) {
 	return t;
 }
 
+// The host plays with its loop switch off, so the playhead runs on past any loop points.
+TransportView loop_off(std::int64_t position = 0) {
+	TransportView t = playing(position);
+	t.loop = LoopOff{};
+	return t;
+}
+
+// The host plays and reports nothing about a loop.
+TransportView no_loop_info(std::int64_t position = 0) {
+	TransportView t = playing(position);
+	t.loop = LoopUnknown{};
+	return t;
+}
+
 EvMeasure measure(std::uint64_t call, std::int64_t deadline_ms = 25'000,
                   std::optional<std::int32_t> loops = std::nullopt, bool fresh = false) {
 	return EvMeasure{CallId{call}, loops, fresh, Millis{deadline_ms}};
@@ -89,7 +103,8 @@ std::vector<std::uint64_t> parked(const LoopModel& m) {
 std::string describe(const LoopModel& m) {
 	std::ostringstream o;
 	o << "phase " << static_cast<int>(phase_of(m.state)) << " next_window " << m.next_window;
-	o << " transport " << m.transport.playing << '/' << m.transport.position.v << '/' << m.transport.jump_epoch;
+	o << " transport " << m.transport.playing << '/' << m.transport.loop.index() << '/' << m.transport.position.v << '/'
+	  << m.transport.jump_epoch;
 	for (const auto& p : m.parked) o << " parked " << p.call.v << '@' << p.deadline.v;
 	if (const auto* w = std::get_if<WaitingForPlayback>(&m.state))
 		o << " reason " << static_cast<int>(w->reason) << " loops " << w->loops.value_or(0);
@@ -137,6 +152,48 @@ TEST_CASE("sp_measure while stopped waits for playback and answers at once", "[e
 	CHECK(completed(hub.fx) == std::vector<std::uint64_t>{1});
 	CHECK(hub.model.parked.empty());
 	CHECK(next_action(hub.model) == NextAction::AskUserToPlayLoop);
+}
+
+TEST_CASE("sp_measure while the host plays with looping off asks for a loop and arms once one is set",
+          "[edge:Idle->WaitingForPlayback][edge:WaitingForPlayback->MeasuringBaseline]") {
+	Hub hub;
+	hub.send(EvTransport{loop_off()});
+	hub.send(measure(1, 25'000, 2));
+
+	const auto* waiting = std::get_if<WaitingForPlayback>(&hub.model.state);
+	REQUIRE(waiting);
+	CHECK(waiting->reason == WaitReason::LoopUnknown);
+	CHECK(armed(hub.fx).empty());
+	CHECK(completed(hub.fx) == std::vector<std::uint64_t>{1});
+	CHECK(next_action(hub.model) == NextAction::AskUserToSetLoop);
+
+	hub.send(EvTransport{loop_off(96'000)});      // still playing with looping off
+	CHECK(hub.fx.empty());
+	CHECK(next_action(hub.model) == NextAction::AskUserToSetLoop);
+
+	hub.send(EvTransport{stopped()});             // the human stops to set the loop: now press play
+	CHECK(hub.fx.empty());
+	CHECK(next_action(hub.model) == NextAction::AskUserToPlayLoop);
+
+	hub.send(EvTransport{playing()});
+	REQUIRE(std::holds_alternative<MeasuringBaseline>(hub.model.state));
+	CHECK(armed(hub.fx) == std::vector<std::uint64_t>{1});
+	CHECK(hub.window().loops == 2);
+	CHECK(hub.window().length_samples == 2 * kLoopSamples);
+}
+
+TEST_CASE("sp_measure while the host plays with no loop information measures fallback_bars",
+          "[edge:Idle->MeasuringBaseline]") {
+	Hub hub;
+	hub.cfg.fallback_bars = 2;
+	hub.send(EvTransport{no_loop_info()});
+	hub.send(measure(1));
+
+	REQUIRE(std::holds_alternative<MeasuringBaseline>(hub.model.state));
+	CHECK(armed(hub.fx) == std::vector<std::uint64_t>{1});
+	CHECK(hub.window().length_samples == kLoopSamples / 2);   // 2 bars of 4/4 at 120 bpm: 4 s
+	CHECK(parked(hub.model) == std::vector<std::uint64_t>{1});
+	CHECK(next_action(hub.model) == NextAction::Wait);
 }
 
 TEST_CASE("playback starting arms the window with the loops the latest call asked for",
@@ -210,6 +267,22 @@ TEST_CASE("a stop while measuring cancels the window and answers the parked call
 	hub.send(EvTransport{playing()});
 	CHECK(armed(hub.fx) == std::vector<std::uint64_t>{2});
 	CHECK(hub.window().loops == 2);
+}
+
+TEST_CASE("looping switched off while measuring cancels the window and asks for a loop",
+          "[edge:MeasuringBaseline->WaitingForPlayback]") {
+	Hub hub;
+	hub.send(EvTransport{playing()});
+	hub.send(measure(1));
+	hub.send(EvTransport{loop_off(4'800)});
+
+	const auto* waiting = std::get_if<WaitingForPlayback>(&hub.model.state);
+	REQUIRE(waiting);
+	CHECK(waiting->reason == WaitReason::LoopUnknown);
+	CHECK(cancelled(hub.fx) == std::vector<std::uint64_t>{1});
+	CHECK(armed(hub.fx).empty());
+	CHECK(completed(hub.fx) == std::vector<std::uint64_t>{1});
+	CHECK(next_action(hub.model) == NextAction::AskUserToSetLoop);
 }
 
 TEST_CASE("a seek or tempo change while playing re-arms a new window and keeps the call parked") {
@@ -347,6 +420,12 @@ TEST_CASE("repeated EvTick and EvTransport events give the same model") {
 	SECTION("waiting for playback") {
 		hub.send(measure(1));
 		repeat(EvTransport{stopped()});
+		repeat(EvTick{Millis{1'000}});
+	}
+	SECTION("waiting for a loop") {
+		hub.send(EvTransport{loop_off()});
+		hub.send(measure(1));
+		repeat(EvTransport{loop_off(4'800)});
 		repeat(EvTick{Millis{1'000}});
 	}
 	SECTION("measuring, with the playhead moving on") {

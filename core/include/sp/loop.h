@@ -17,7 +17,8 @@ namespace sp {
 
 // ---- Transport as the master sees it ---------------------------------------------------------
 
-struct LoopUnknown {};                                   // host gave no loop, or transport is stopped
+struct LoopUnknown {};                                   // host gives no loop information, or transport is stopped
+struct LoopOff {};                                       // host reports its loop switch off while playing
 struct LoopRange {
     SamplePos start{};
     SamplePos end{};
@@ -29,6 +30,11 @@ private:
     constexpr LoopRange(SamplePos s, SamplePos e) noexcept : start(s), end(e) {}
 };
 
+// LoopOff and LoopUnknown differ on purpose. With the loop switch off the playhead runs on, so a baseline
+// and its verify window would hear different music: no window is planned and step() asks for a loop.
+// With no loop information a window falls back to LoopConfig::fallback_bars.
+using LoopInfo = std::variant<LoopUnknown, LoopOff, LoopRange>;
+
 // Loop points are trusted only while playing (spike 03), so `loop` is LoopUnknown whenever !playing.
 struct TransportView {
     bool playing = false;
@@ -37,7 +43,7 @@ struct TransportView {
     std::int32_t ts_num = 4, ts_den = 4;
     double sample_rate = 48000.0;
     SamplePos position{};
-    std::variant<LoopUnknown, LoopRange> loop{};
+    LoopInfo loop{};
     std::uint64_t jump_epoch = 0;       // bumps on a seek that is not a loop wrap, a tempo change, or a rate change
 };
 
@@ -151,7 +157,7 @@ struct TrialSummary {
 struct LoopConfig {
     Limits limits{};
     std::int32_t default_loops = 1;        // window = this many loops
-    std::int32_t fallback_bars = 4;        // used only when the host gives no loop
+    std::int32_t fallback_bars = 4;        // used only when the host gives no loop information
     Millis ramp{50};                       // track parameter ramp
     Millis ack_timeout{1500};
     Millis settle_margin{1000};            // of audio. A window starts this far after now, covering message jitter.
@@ -217,8 +223,8 @@ VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& lim
 
 // Chooses the window for a baseline or verify measurement. Pure: whole loops, grid aligned,
 // start = now + settle_margin, moved into the loop range and rounded up to the cell hop.
-// With no loop range, one loop is fallback_bars at the transport's tempo and time signature.
-// Returns nullopt only when the transport is stopped.
+// With LoopUnknown, one loop is fallback_bars at the transport's tempo and time signature.
+// Returns nullopt when the transport is stopped or its loop is off.
 std::optional<WindowSpec> plan_window(const TransportView& t, const LoopConfig& cfg, WindowId id,
                                       std::optional<std::int32_t> loops);
 

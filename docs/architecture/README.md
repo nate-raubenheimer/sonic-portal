@@ -181,7 +181,7 @@ Four tools. Schemas: `schemas/tools/*.json`. Examples: `schemas/examples/tools.*
 | Tool | Input | Output | Notes |
 |---|---|---|---|
 | `sp_status` | none | Session, `phase`, `next_action`, `user_prompt`, transport, budget, deadband, limits, every track (user params, agent offsets, effective, `reach`), warnings, `baseline_snapshot_id`, `trial` | Read-only and cheap. The agent calls it first. `reach` tells it, per track and control, the delta its next move may take, so it never does clamp arithmetic. |
-| `sp_measure` | `wait_s` (0..25), `loops` (1..4), `fresh` | `phase`, `next_action`, `user_prompt`, `progress`, `snapshot` when complete, `trial` and `verification` once a trial has a report | Idempotent long-poll. Not playing: returns `waiting_for_playback`, `ask_user_to_play_loop` and a prompt such as "Set a loop on the section to balance and press play." Ready and not `fresh`: returns the held baseline at once. During or after a trial it returns that trial's state and report. |
+| `sp_measure` | `wait_s` (0..25), `loops` (1..4), `fresh` | `phase`, `next_action`, `user_prompt`, `progress`, `snapshot` when complete, `trial` and `verification` once a trial has a report | Idempotent long-poll. Not playing: returns `waiting_for_playback`, `ask_user_to_play_loop` and a prompt such as "Set a loop on the section to balance and press play." Playing with the host's loop switch off: returns `waiting_for_playback` and `ask_user_to_set_loop`. Ready and not `fresh`: returns the held baseline at once. During or after a trial it returns that trial's state and report. |
 | `sp_apply` | `based_on` (snapshot id), `moves` (1..4), `expect` (1..6), `reason`, `wait_s` (0..25), `dry_run` | `status` (`committed`, `rolled_back`, `awaiting_decision`, `settling`, `waiting_for_playback`, `rejected`, `dry_run`), `rejection`, per-move `outcome` with `requested`, `applied`, `clamp` or `rejection`, `trial_id`, `verification`, the verify `snapshot`, `baseline_snapshot_id`, `next_action` | Moves are deltas: `level` (dB), `pan`, `width` (side gain dB), `eq` (band 1..5, any of `gain_db`, `freq_oct`, `q_log2`). Blocks through apply, settle and verify. `dry_run` returns the clamped result without applying. |
 | `sp_resolve` | `action`: `commit`, `rollback`, `revert_all`; `trial_id` | `status`, `refusal`, `phase`, `next_action`, `baseline_snapshot_id`, budget | `commit` and `rollback` decide a neutral trial. `revert_all` returns every track to the committed layers of checkpoint 0, the start of the pass. |
 
@@ -194,7 +194,7 @@ Four tools. Schemas: `schemas/tools/*.json`. Examples: `schemas/examples/tools.*
 | `measuring`, `applying`, `settling`, `committing`, `rolling_back`, or refusal `trial_pending` outside `awaiting_decision` | `wait` |
 | `awaiting_decision` | `resolve_trial` |
 | `waiting_for_playback` because the transport stopped or jumped | `ask_user_to_play_loop` |
-| `waiting_for_playback` because no loop range is known | `ask_user_to_set_loop` |
+| `waiting_for_playback` because the host plays with looping off | `ask_user_to_set_loop` |
 | `paused` (iteration cap or Hold) | `ask_user_to_approve` |
 | bridge, more than one project and none selected | `select_project` |
 | `faulted` | `stop` |
@@ -223,12 +223,12 @@ Rejected as too many tools: one tool per control (`set_level`, `set_pan`, `set_w
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
-    Idle --> WaitingForPlayback: sp_measure, transport stopped or loop unknown
+    Idle --> WaitingForPlayback: sp_measure, transport stopped or looping off
     Idle --> MeasuringBaseline: sp_measure, playing
-    WaitingForPlayback --> MeasuringBaseline: playing, loop known
+    WaitingForPlayback --> MeasuringBaseline: playing, looping on or not reported
     WaitingForPlayback --> Settling: playing again (verify resumes)
     MeasuringBaseline --> Ready: EvSnapshot
-    MeasuringBaseline --> WaitingForPlayback: transport stopped or jumped
+    MeasuringBaseline --> WaitingForPlayback: transport stopped, jumped or looping off
     Ready --> Applying: sp_apply admitted (iterations + 1, checkpoint saved)
     Ready --> Idle: loop range or tempo changed
     Applying --> Settling: every layer_ack ok
@@ -250,7 +250,7 @@ States are one `std::variant` (`core/include/sp/loop.h`), and each carries only 
 
 **Blocking apply.** `sp_apply` is admitted in `Ready` and parks its call with a deadline of `wait_s`. `step()` answers the parked call when the loop reaches `Ready`, `AwaitingDecision`, `WaitingForPlayback` or `Paused`, or when the deadline passes. On `EvSnapshot` in `Settling`, `step()` calls `verify()` and follows `disposition(verdict)`. `Improved` commits, `Regressed` and `Invalid` roll back, and `Neutral` asks the agent. `disposition` is derived from the report and never stored, so it cannot disagree with it. `LoopModel.last_trial` keeps the outcome, the report and the verify snapshot after the trial state is gone. That lets a late `sp_measure` or `sp_status` report a trial whose `sp_apply` timed out, and lets the reconnect table resend a lost commit.
 
-**Window rule** (spike #5, `plan_window()`). A window is a whole number of loops (default 1), on a shared frame grid of 1024 samples, in timeline samples. Loop length comes from the host loop points, read only while playing (spike #3). If the host gives none, the window is `fallback_bars` (default 4, set in the master window) from tempo and time signature. Start = now + 1 s of audio, wrapped into the loop range and rounded up to the grid. Each track starts at exactly that sample (section 3). A snapshot is ready when the window has elapsed plus one analysis frame (8.34 s at 4 bars, 120 bpm, 48 kHz). A stop, a seek, or a tempo change aborts the window and returns the loop to `WaitingForPlayback`.
+**Window rule** (spike #5, `plan_window()`). A window is a whole number of loops (default 1), on a shared frame grid of 1024 samples, in timeline samples. Loop length comes from the host loop points, read only while playing (spike #3). If the host gives no loop information, the window is `fallback_bars` (default 4, set in the master window) from tempo and time signature. If the host plays with its loop switch off, no window is planned: the playhead runs on, so a baseline and its verify window would hear different music. The loop waits in `WaitingForPlayback` and asks the user to set a loop. Start = now + 1 s of audio, wrapped into the loop range and rounded up to the grid. Each track starts at exactly that sample (section 3). A snapshot is ready when the window has elapsed plus one analysis frame (8.34 s at 4 bars, 120 bpm, 48 kHz). A stop, a seek, a tempo change, or the loop switch turned off aborts the window and returns the loop to `WaitingForPlayback`.
 
 **Settling rule** (spike #5). `layer_set trial` makes the track ramp. The hub arms the verify window only after every ack plus the ramp, with the 1 s margin. The window then starts at its exact sample, so no pre-move audio is in it, and a ramp that is somehow still running aborts it as `missed`. Offline render uses the same rule because it counts samples.
 
