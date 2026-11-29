@@ -12,7 +12,7 @@ struct WindowFields {
 	using Cell = sp::rt::EpochRequest;
 	static sp::rt::ArmedWindow make(std::uint64_t n) {
 		const auto i = static_cast<std::int64_t>(n);
-		return {static_cast<std::uint32_t>(n), i * 1024, -3 * i};
+		return {static_cast<std::uint32_t>(n), i * 1024, -3 * i, 5 * i, -7 * i};
 	}
 	static std::uint64_t order(const sp::rt::ArmedWindow& w) { return w.epoch; }
 	static bool whole(const sp::rt::ArmedWindow& w) { return w == make(w.epoch); }
@@ -36,7 +36,7 @@ TEST_CASE("EpochRequest starts disarmed and returns what was stored") {
 	sp::rt::EpochRequest cell;
 	REQUIRE(cell.try_load().has_value());
 	CHECK(cell.try_load()->epoch == 0);
-	cell.store({7, 48000, 96000});
+	cell.store({.epoch = 7, .start_sample = 48000, .length_samples = 96000});
 	const auto w = cell.try_load();
 	REQUIRE(w.has_value());
 	CHECK(w->epoch == 7);

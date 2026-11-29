@@ -5,6 +5,8 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <variant>
+#include <vector>
 #include "sp/domain.h"
 #include "sp/guardrails.h"
 #include "sp/units.h"
@@ -92,6 +94,9 @@ private:
     std::uint32_t rev_;
 };
 
+// What a track says about a window it was armed with: its metrics and cells, or why it gave up.
+using WindowReport = std::variant<wire::WindowResult, wire::WindowAbort>;
+
 // The hub's commands as the track's net thread delivers them. TrackClient calls these inside turn(), on
 // the net thread, never on the audio thread.
 struct AgentInbox {
@@ -100,6 +105,11 @@ struct AgentInbox {
     virtual void agent_enable(bool enabled) = 0;
     // Every turn: whether the link is registered now, for the dead-man timer.
     virtual void hub_link(bool registered, Millis now) = 0;
+    // A window replaces any window still armed or running. A cancel names the window it ends.
+    virtual void window_arm(const WindowSpec& spec) = 0;
+    virtual void window_cancel(WindowId window) = 0;
+    // Every turn while registered: the reports ready to send, oldest first.
+    virtual std::vector<WindowReport> window_reports() = 0;
 };
 
 } // namespace sp

@@ -55,6 +55,9 @@ public:
 	// What the track window will show. Any thread.
 	net::LinkStatus status() const;
 
+	// Makes the net thread turn now, so a window report goes out at once. Any thread.
+	void wake();
+
 	// Any thread. A new identity reaches the client between two turns, and goes out in the next hello.
 	void setIdentity (const Identity&);
 	Identity identity() const;
