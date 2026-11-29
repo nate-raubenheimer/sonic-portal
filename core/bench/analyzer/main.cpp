@@ -100,7 +100,7 @@ int bench_masking() {
         cells.push_back(*sp::CellMatrix::make(kFrames, std::move(data)));
     }
     for (std::size_t i = 0; i < kTracks; ++i) {
-        char id[11];
+        char id[32];
         std::snprintf(id, sizeof id, "trk_%06zx", i + 1);
         tracks.push_back({*sp::TrackId::parse(id), &cells[i]});
     }

@@ -128,7 +128,7 @@ int masking(int count, char** paths) {
     }
     std::vector<sp::MaskingTrack> tracks;
     for (int i = 0; i < count; ++i) {
-        char id[11];
+        char id[32];
         std::snprintf(id, sizeof id, "trk_%06x", i + 1);
         tracks.push_back({*sp::TrackId::parse(id), &cells[static_cast<std::size_t>(i)]});
     }
