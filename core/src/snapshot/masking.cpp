@@ -9,7 +9,6 @@ namespace {
 
 constexpr double kSignificanceDb = 30.0;   // a band counts for a pair only within this of each track's loudest band
 constexpr double kTiny = 1e-30;
-constexpr std::size_t kMaxAlerts = 10;
 
 using CellSums = std::array<double, kCells>;
 
@@ -92,7 +91,7 @@ std::vector<MaskingAlert> masking_alerts(std::span<const MaskingTrack> tracks) {
     std::stable_sort(out.begin(), out.end(), [](const MaskingAlert& x, const MaskingAlert& y) {
         return x.overlap_db > y.overlap_db;
     });
-    if (out.size() > kMaxAlerts) out.erase(out.begin() + kMaxAlerts, out.end());
+    if (out.size() > kMaxMaskingAlerts) out.erase(out.begin() + kMaxMaskingAlerts, out.end());
     return out;
 }
 
