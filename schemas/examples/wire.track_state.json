@@ -98,5 +98,6 @@
   "user_rev": 12,
   "sample_rate": 48000,
   "latency_samples": 0,
-  "suspended": false
+  "suspended": false,
+  "bypass": false
 }

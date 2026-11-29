@@ -114,6 +114,7 @@ std::optional<Rejection> track_refusal(const TrackView* v) {
     if (v->role == Role::Master) return Rejection::TrackIsMaster;
     if (!v->connected) return Rejection::TrackDisconnected;
     if (!v->agent_enabled) return Rejection::AgentDisabledOnTrack;
+    if (v->user.bypass) return Rejection::TrackBypassed;
     return std::nullopt;
 }
 

@@ -29,10 +29,10 @@ constexpr std::array<std::string_view, 11> kPhase{"idle", "waiting_for_playback"
 constexpr std::array<std::string_view, 9> kNextAction{"call_measure", "propose_move", "resolve_trial", "wait",
                                                       "ask_user_to_play_loop", "ask_user_to_set_loop", "ask_user_to_approve",
                                                       "select_project", "stop"};
-constexpr std::array<std::string_view, 17> kRejection{
-    "non_finite", "unknown_track", "track_disconnected", "track_is_master", "agent_disabled_on_track", "below_min_move",
-    "at_limit", "within_deadband", "too_many_moves", "too_many_tracks", "duplicate_control", "iteration_cap_reached",
-    "wrong_loop_state", "trial_pending", "no_baseline", "stale_snapshot", "session_mismatch"};
+constexpr std::array<std::string_view, 18> kRejection{
+    "non_finite", "unknown_track", "track_disconnected", "track_is_master", "agent_disabled_on_track", "track_bypassed",
+    "below_min_move", "at_limit", "within_deadband", "too_many_moves", "too_many_tracks", "duplicate_control",
+    "iteration_cap_reached", "wrong_loop_state", "trial_pending", "no_baseline", "stale_snapshot", "session_mismatch"};
 constexpr std::array<std::string_view, 3> kClamp{"step", "cumulative", "absolute_range"};   // ClampReason minus None
 constexpr std::array<std::string_view, 3> kMoveOutcome{"accepted", "clamped", "rejected"};
 constexpr std::array<std::string_view, 8> kTrialState{"applying", "settling", "waiting_for_playback", "awaiting_decision",

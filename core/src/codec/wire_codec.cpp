@@ -94,6 +94,7 @@ TrackState read_track_state(const json& j) {
     m.sample_rate = number(j, "sample_rate");
     m.latency_samples = integer<std::int32_t>(j, "latency_samples", 0);
     m.suspended = boolean(j, "suspended");
+    m.user.bypass = j.contains("bypass") && boolean(j, "bypass");
     return m;
 }
 
@@ -115,6 +116,7 @@ const char* write(json& j, const TrackState& m) {
     j["sample_rate"] = m.sample_rate;
     j["latency_samples"] = m.latency_samples;
     j["suspended"] = m.suspended;
+    j["bypass"] = m.user.bypass;
     return "track_state";
 }
 
