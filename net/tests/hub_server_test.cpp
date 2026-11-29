@@ -38,9 +38,14 @@ struct Audit : ports::AuditLog {
 	}
 };
 
+struct StoppedTransport : ports::TransportSource {
+	TransportView read() const override { return {}; }
+};
+
 struct Rig {
 	fs::path dir;
 	SteadyClock clock;
+	StoppedTransport transport;
 	FileToken token;
 	FileDiscoveryStore discovery;
 	Audit audit;
@@ -50,7 +55,7 @@ struct Rig {
 
 	Rig()
 	    : dir(fresh_dir()), token(dir / "token"), discovery(dir),
-	      server(*Listener::bind_first_free(), config(), clock, token, discovery, audit) {
+	      server(*Listener::bind_first_free(), config(), transport, clock, token, discovery, audit) {
 		ports::HubRecord r;
 		r.session = config().info.session;
 		r.instance = config().instance;

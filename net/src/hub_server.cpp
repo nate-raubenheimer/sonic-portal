@@ -6,10 +6,11 @@
 
 namespace sp::net {
 
-HubServer::HubServer(Listener listener, hub::HubConfig config, const ports::Clock& clock, ports::TokenFile& token,
-                     ports::DiscoveryStore& discovery, ports::AuditLog& audit)
+HubServer::HubServer(Listener listener, hub::HubConfig config, const ports::TransportSource& transport,
+                     const ports::Clock& clock, ports::TokenFile& token, ports::DiscoveryStore& discovery,
+                     ports::AuditLog& audit)
     : clock_(clock), audit_(audit), port_(listener.port()),
-      hub_(std::move(config), *this, clock, token, discovery, audit), loop_(*this) {
+      hub_(std::move(config), *this, *this, transport, clock, token, discovery, audit), loop_(*this) {
 	loop_.listen(std::move(listener));
 }
 
@@ -39,19 +40,23 @@ void HubServer::run(const std::atomic<bool>& stop, Millis cpu_log_every) {
 void HubServer::on_line(PollLoop&, ConnId c, std::string_view line) { hub_.on_line(c, line); }
 
 // The transport has already answered a foreign Host or Origin with 403 and any method but POST with 405.
+// The hub answers through respond(), at once or, for a parked sp_measure, on a later turn.
 void HubServer::on_http(PollLoop& loop, ConnId c, HttpRequest request) {
 	if (request.target != "/mcp") {
 		loop.respond(c, status_response(404));
 		return;
 	}
-	hub::McpReply reply = hub_.on_mcp({request.bearer_token(), request.header("mcp-protocol-version"), request.body});
+	hub_.on_mcp(c, {request.bearer_token(), request.header("mcp-protocol-version"), request.body});
+}
+
+void HubServer::respond(ConnId c, ports::McpReply reply) {
 	if (reply.body.empty()) {
 		HttpResponse bare = reply.status == 202 ? HttpResponse{202, "", "", {}} : status_response(reply.status);
 		if (reply.status == 401) bare.headers.emplace_back("WWW-Authenticate", "Bearer");
-		loop.respond(c, bare);
+		loop_.respond(c, bare);
 		return;
 	}
-	loop.respond(c, HttpResponse{reply.status, "application/json", std::move(reply.body), {}});
+	loop_.respond(c, HttpResponse{reply.status, "application/json", std::move(reply.body), {}});
 }
 
 void HubServer::on_closed(PollLoop&, ConnId c, CloseReason) { hub_.on_closed(c); }
