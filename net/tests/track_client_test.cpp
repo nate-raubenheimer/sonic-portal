@@ -47,6 +47,19 @@ struct FakeDiscovery : ports::DiscoveryStore {
 		return live;
 	}
 };
+// Records what the client hands the track, and acks each layer_set with what `answer` holds.
+struct FakeInbox : AgentInbox {
+	std::vector<wire::LayerSet> sets;
+	std::vector<bool> enables;
+	std::vector<std::pair<bool, Millis>> links;
+	wire::LayerAck answer{TrialId{0}, LayerOp::Trial, true, std::nullopt, 0};
+	wire::LayerAck layer_set(const wire::LayerSet& set) override {
+		sets.push_back(set);
+		return answer;
+	}
+	void agent_enable(bool enabled) override { enables.push_back(enabled); }
+	void hub_link(bool registered, Millis now) override { links.emplace_back(registered, now); }
+};
 struct Audit : ports::AuditLog {
 	std::vector<nlohmann::json> lines;
 	void append(const std::string& line) override { lines.push_back(nlohmann::json::parse(line)); }
@@ -118,7 +131,11 @@ public:
 		REQUIRE(connected());
 		REQUIRE(os::send_some(conn_, bytes.data(), bytes.size()) == static_cast<std::ptrdiff_t>(bytes.size()));
 	}
-	void send(wire::ToTrack msg) { send_raw(wire::serialize(wire::Envelope<wire::ToTrack>{Seq{++seq_}, std::nullopt, std::move(msg)}) + "\n"); }
+	// Returns the envelope id it sent.
+	Seq send(wire::ToTrack msg) {
+		send_raw(wire::serialize(wire::Envelope<wire::ToTrack>{Seq{++seq_}, std::nullopt, std::move(msg)}) + "\n");
+		return Seq{seq_};
+	}
 	void drop() {
 		os::close_socket(conn_);
 		conn_ = kNoSocket;
@@ -159,12 +176,13 @@ struct Rig {
 	FakeClock clock;
 	FakeToken token;
 	FakeDiscovery discovery{clock};
+	FakeInbox inbox;
 	Audit audit;
 	ScriptedHub hub;
 	TrackClient client;
 
 	explicit Rig(int hub_port = first_test_port(), int scan_first = first_test_port(), int scan_last = first_test_port() + 3)
-	    : hub(hub_port), client(config(scan_first, scan_last), clock, discovery, token, audit) {}
+	    : hub(hub_port), client(config(scan_first, scan_last), clock, discovery, token, inbox, audit) {}
 
 	static TrackClientConfig config(int scan_first, int scan_last) {
 		TrackClientConfig c;
@@ -355,4 +373,122 @@ TEST_CASE("two open projects make the track ask instead of connect", "[track_cli
 	rig.advance(1000);
 	CHECK(rig.phase() == LinkPhase::PickHub);
 	CHECK(rig.hub.connections == 0);
+}
+
+TEST_CASE("a layer_set goes to the inbox and its ack answers it by id", "[track_client]") {
+	Rig rig;
+	rig.register_track();
+	rig.inbox.answer = wire::LayerAck{TrialId{7}, LayerOp::Trial, false, std::string(kLayerOutsideLimits), 3};
+	wire::LayerSet set{TrialId{7}, LayerOp::Trial, {}, 120, 4};
+	set.layer.level = DbDelta{4.0};
+	const Seq id = rig.hub.send(set);
+	REQUIRE(rig.pump([&] { return rig.hub.all<wire::LayerAck>().size() == 1; }));
+	REQUIRE(rig.inbox.sets.size() == 1);
+	CHECK(rig.inbox.sets[0].trial == TrialId{7});
+	CHECK(rig.inbox.sets[0].layer.level == DbDelta{4.0});
+	CHECK(rig.inbox.sets[0].ramp_ms == 120);
+	CHECK(rig.inbox.sets[0].layer_rev == 4);
+
+	const auto& env = rig.hub.got.back();
+	CHECK(env.re == id);
+	const auto& ack = std::get<wire::LayerAck>(env.body);
+	CHECK(ack.trial == TrialId{7});
+	CHECK(!ack.ok);
+	CHECK(ack.error == std::string(kLayerOutsideLimits));
+	CHECK(ack.layer_rev == 3);
+}
+
+TEST_CASE("agent_enable goes to the inbox", "[track_client]") {
+	Rig rig;
+	rig.register_track();
+	rig.hub.send(wire::AgentEnable{false});
+	rig.hub.send(wire::AgentEnable{true});
+	REQUIRE(rig.pump([&] { return rig.inbox.enables.size() == 2; }));
+	CHECK(rig.inbox.enables == std::vector<bool>{false, true});
+}
+
+TEST_CASE("every turn tells the inbox whether the link is registered, with the time", "[track_client]") {
+	Rig rig;
+	rig.register_track();
+	REQUIRE(!rig.inbox.links.empty());
+	CHECK(!rig.inbox.links.front().first);   // the turns before the welcome
+	CHECK(rig.inbox.links.back().first);
+	rig.advance(10);
+	CHECK(rig.inbox.links.back() == std::pair{true, rig.clock.t});
+	rig.hub.drop();
+	REQUIRE(rig.pump([&] { return !rig.inbox.links.back().first; }));
+	CHECK(rig.phase() == LinkPhase::Searching);
+}
+
+TEST_CASE("hello.resume carries the layer_rev and open trial of the latest state", "[track_client]") {
+	Rig rig;
+	wire::TrackState state = state_named("Bass");
+	state.layer_rev = 12;
+	state.agent.trial = TrialLayer{TrialId{5}, {}};
+	rig.client.set_state(state);
+	rig.discovery.live = {record("100-hub", rig.hub.port())};
+	REQUIRE(rig.pump([&] { return rig.hellos() == 1; }));
+	const auto first = rig.hub.all<wire::Hello>()[0].resume;
+	CHECK(first.layer_rev == 12);
+	CHECK(first.trial == TrialId{5});
+
+	rig.hub.send(welcome(rig.hub.all<wire::Hello>()[0]));
+	REQUIRE(rig.pump([&] { return rig.phase() == LinkPhase::Registered; }));
+	state.layer_rev = 13;
+	state.agent.trial.reset();
+	rig.client.set_state(state);
+	rig.hub.drop();
+	REQUIRE(rig.pump([&] { return rig.phase() == LinkPhase::Searching; }));
+	rig.advance(250);
+	REQUIRE(rig.pump([&] { return rig.hellos() == 2; }));
+	const auto second = rig.hub.all<wire::Hello>()[1].resume;
+	CHECK(second.layer_rev == 13);
+	CHECK(!second.trial);
+}
+
+TEST_CASE("a binding welcome sets bound_session, for the plugin to save", "[track_client]") {
+	Rig rig;
+	CHECK(!rig.client.bound_session());
+	rig.register_track();
+	CHECK(rig.client.bound_session() == hub_session());
+}
+
+TEST_CASE("a new identity goes out in the next hello, at once when linked", "[track_client]") {
+	Rig rig;
+	TrackUid loaded;
+	loaded.u.bytes.fill(0x5a);
+	SessionId other;
+	other.u.bytes.fill(9);
+
+	SECTION("before any attempt, the first hello carries it") {
+		rig.client.set_identity(loaded, hub_session());
+		rig.discovery.live = {record("100-hub", rig.hub.port())};
+		REQUIRE(rig.pump([&] { return rig.hellos() == 1; }));
+		CHECK(rig.hub.all<wire::Hello>()[0].uid == loaded);
+		CHECK(rig.hub.all<wire::Hello>()[0].resume.bound_session == hub_session());
+		CHECK(rig.client.bound_session() == hub_session());
+	}
+	SECTION("while registered, a change reconnects with it") {
+		rig.register_track();
+		rig.client.set_identity(loaded, hub_session());
+		REQUIRE(rig.pump([&] { return rig.hellos() == 2; }));
+		CHECK(rig.hub.all<wire::Hello>()[1].uid == loaded);
+		CHECK(rig.hub.connections == 2);
+	}
+	SECTION("while registered, the same identity changes nothing") {
+		rig.register_track();
+		rig.client.set_identity(Rig::config(0, 0).hello.uid, hub_session());
+		rig.advance(100);
+		CHECK(rig.hellos() == 1);
+		CHECK(rig.phase() == LinkPhase::Registered);
+	}
+	SECTION("a session no live hub holds leaves the track waiting for it") {
+		rig.register_track();
+		rig.client.set_identity(loaded, other);
+		REQUIRE(rig.pump([&] { return rig.phase() == LinkPhase::Searching && !rig.hub.connected(); }));
+		rig.advance(3000);
+		CHECK(rig.hellos() == 1);
+		CHECK(rig.client.status().detail == "Waiting for this track's project.");
+		CHECK(rig.client.bound_session() == other);
+	}
 }
