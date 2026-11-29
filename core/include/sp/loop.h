@@ -128,7 +128,9 @@ struct RollingBack {
     std::shared_ptr<const Snapshot> after;                      // the verify snapshot, set iff report is set
 };
 enum class PauseReason : std::uint8_t { IterationCap, UserHold };
-struct Paused { PauseReason reason{}; std::shared_ptr<const Snapshot> baseline; };   // only a human can leave
+// Only a human can leave, with EvUserContinue: to Ready with the baseline, or to Idle when none is held
+// (Hold came before a baseline, or a lost track or another loop made it stale).
+struct Paused { PauseReason reason{}; std::shared_ptr<const Snapshot> baseline; };
 struct Faulted { std::string what; };
 
 using LoopState = std::variant<Idle, WaitingForPlayback, MeasuringBaseline, Ready, Applying, Settling,
@@ -196,18 +198,20 @@ struct EvUserContinue   {};                // master UI button: clears Paused an
 struct EvUserHold       {};                // master UI button: roll back any trial and pause
 struct EvTick           { Millis now; };   // drives ack timeouts, the lease and parked-call deadlines
 struct EvCallDropped    { CallId call; };  // the MCP client hung up: forget the parked call, change nothing else
+struct EvFault          { std::string what; };   // the hub cannot serve: Idle becomes Faulted
 using Event = std::variant<EvTransport, EvMeasure, EvApply, EvResolve, EvLayerAck, EvProgress, EvSnapshot,
-                           EvWindowAborted, EvTrackLost, EvUserContinue, EvUserHold, EvTick, EvCallDropped>;
+                           EvWindowAborted, EvTrackLost, EvUserContinue, EvUserHold, EvTick, EvCallDropped, EvFault>;
 
 struct FxSendLayer   { TrackId track; LayerOp op{}; TrialId trial{}; AgentLayer layer{}; Millis ramp{}; };
 struct FxArmWindow   { WindowSpec spec; };
 struct FxCancelWindow{ WindowId id{}; };
 struct FxSaveCheckpoint { CheckpointId id{}; };         // hub copies every track's committed layer
+struct FxRestoreCheckpoint { CheckpointId id{}; };      // hub sends each track layer_set restore with its copy
 struct FxPrompt      { std::string text; };             // shown in the master UI. Agents read it as user_prompt.
 struct FxCompleteCall{ CallId call; };                  // answer the parked MCP call from current state
 struct FxRefuseCall  { CallId call; Rejection why{}; };
 struct FxAudit       { std::string line; };
-using Effect = std::variant<FxSendLayer, FxArmWindow, FxCancelWindow, FxSaveCheckpoint, FxPrompt,
+using Effect = std::variant<FxSendLayer, FxArmWindow, FxCancelWindow, FxSaveCheckpoint, FxRestoreCheckpoint, FxPrompt,
                             FxCompleteCall, FxRefuseCall, FxAudit>;
 
 struct Transition { LoopModel next; std::vector<Effect> effects; };
@@ -219,8 +223,19 @@ struct Transition { LoopModel next; std::vector<Effect> effects; };
 // Commit sends layer_set commit and enters Committing (then Ready with baseline = after); Rollback
 // enters RollingBack; AskAgent enters AwaitingDecision with a lease. Committing and RollingBack wait
 // for every ack, or ack_timeout, then enter Ready, or Paused once the iteration cap is reached.
-// A parked call, Apply or Measure, is completed when the loop reaches Ready, AwaitingDecision,
-// WaitingForPlayback or Paused, or at its deadline.
+// A parked call, Apply or Measure, is completed when the loop reaches Idle, Ready, AwaitingDecision,
+// WaitingForPlayback, Paused or Faulted, or at its deadline.
+//
+// Interruptions. A lost track rolls back an open trial (Applying, Settling, AwaitingDecision, or
+// WaitingForPlayback with a verify pending) and the rollback waits for the other tracks only. Every
+// baseline held then heard that track, so none is kept: Ready and a finished trial go to Idle, a
+// commit or rollback already sent ends at once in Idle, Paused drops its baseline, and a baseline
+// window is re-armed. Hold rolls back an open trial and pauses once the rollback acks are in; in
+// Committing or RollingBack the trial ends at once and the loop pauses; anywhere else it pauses at
+// once. Only EvUserContinue leaves Paused, and it zeroes the iteration counter. In Ready, another tempo
+// or a loop that no longer fits the baseline's window returns the loop to Idle. sp_resolve revert_all,
+// in Idle or Ready, restores checkpoint 0 (saved by the pass's first apply) and returns to Idle.
+// EvFault faults Idle.
 Transition step(LoopModel model, const Event& ev, const LoopConfig& cfg);
 
 // Compares the trial's baseline with the post-move snapshot. Pure.

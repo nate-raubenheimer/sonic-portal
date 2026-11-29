@@ -141,7 +141,8 @@ inline std::string describe(const LoopModel& m) {
 		awaiting(r->awaiting, r->deadline);
 		o << " cause " << static_cast<int>(r->cause);
 	}
-	if (const auto* p = std::get_if<Paused>(&m.state)) o << " paused " << static_cast<int>(p->reason) << '/' << p->baseline->id().v;
+	if (const auto* p = std::get_if<Paused>(&m.state))
+		o << " paused " << static_cast<int>(p->reason) << '/' << (p->baseline ? p->baseline->id().v : 0);
 	if (m.last_trial) o << " last_trial " << m.last_trial->id.v << '/' << static_cast<int>(m.last_trial->outcome);
 	return o.str();
 }
