@@ -73,6 +73,9 @@ struct TrackWindowResult {
 
 enum class Severity : std::uint8_t { Low, Medium, High };
 
+// A snapshot keeps only the strongest alerts, so a full list says nothing about a pair it leaves out.
+inline constexpr std::size_t kMaxMaskingAlerts = 10;
+
 struct MaskingAlert {
     Band band{};
     std::array<TrackId, 2> tracks;     // louder first
@@ -114,7 +117,7 @@ public:
     const WindowSpec& window() const noexcept { return window_; }
     const Metrics& master() const noexcept { return master_; }
     const std::vector<TrackReading>& tracks() const noexcept { return tracks_; }
-    const std::vector<MaskingAlert>& masking() const noexcept { return masking_; }   // sorted, at most 10
+    const std::vector<MaskingAlert>& masking() const noexcept { return masking_; }   // sorted, at most kMaxMaskingAlerts
     const MixCheck& mix_check() const noexcept { return mix_check_; }
     const std::vector<TrackStamp>& stamps() const noexcept { return stamps_; }
 private:
