@@ -1,5 +1,6 @@
 // The track side of the wire protocol (architecture section 4): finds a hub through discovery, connects,
-// sends hello, reports track_state, answers pings, and reconnects with backoff when the link ends.
+// sends hello, reports track_state, answers pings, hands layer_set and agent_enable to the track's
+// AgentInbox, and reconnects with backoff when the link ends.
 // Runs on one thread, the track's net thread, and never on the audio thread.
 #pragma once
 #include <optional>
@@ -11,6 +12,7 @@
 #include "sp/net/listener.h"
 #include "sp/net/poll_loop.h"
 #include "sp/ports.h"
+#include "sp/track_model.h"
 #include "sp/wire.h"
 
 namespace sp::net {
@@ -52,12 +54,17 @@ struct TrackClientConfig {
 
 class TrackClient final : private Handler {
 public:
-	// `log` gets one JSON line per event: link (each status change), token_error and skipped.
+	// `log` gets one JSON line per event: link (each status change), token_error and skipped. `inbox`
+	// gets the hub's commands, and hub_link once per turn.
 	TrackClient(TrackClientConfig config, const ports::Clock& clock, ports::DiscoveryStore& discovery,
-	            ports::TokenFile& token, ports::AuditLog& log);
+	            ports::TokenFile& token, AgentInbox& inbox, ports::AuditLog& log);
 
 	// The latest state. It goes out after the welcome and again whenever it differs from what was sent.
+	// The next hello's resume carries its layer_rev and open trial.
 	void set_state(const wire::TrackState& state);
+	// The uid and binding a loaded project saved. They go out in the next hello. A change while
+	// connecting, connected or rejected closes the link and starts a new attempt at once.
+	void set_identity(TrackUid uid, std::optional<SessionId> bound_session);
 	// Waits for socket activity until the next deadline, at most `max_wait`, then acts on timers.
 	// Never throws for a token or discovery failure: those become the status.
 	void turn(Millis max_wait);
@@ -65,6 +72,8 @@ public:
 	void wake() { loop_.wake(); }
 
 	const LinkStatus& status() const noexcept { return status_; }
+	// The session this track binds to: the one set_identity gave, or the one a binding welcome named.
+	const std::optional<SessionId>& bound_session() const noexcept { return side_.bound_session; }
 
 private:
 	struct Idle { Millis due; };                                  // the next attempt starts at `due`
@@ -84,7 +93,7 @@ private:
 	// The link or attempt ended: try the next scanned port, or wait out the backoff.
 	void give_up(Millis now, std::string why);
 	void back_off(Millis now, LinkPhase phase, std::string detail);
-	void send(ConnId c, wire::ToHub msg);
+	void send(ConnId c, wire::ToHub msg, std::optional<Seq> re = std::nullopt);
 	void send_state();
 	std::string discovery_key();
 	void show(LinkStatus next);
@@ -94,6 +103,7 @@ private:
 	const ports::Clock& clock_;
 	ports::DiscoveryStore& discovery_;
 	ports::TokenFile& token_;
+	AgentInbox& inbox_;
 	ports::AuditLog& log_;
 	PollLoop loop_;
 
