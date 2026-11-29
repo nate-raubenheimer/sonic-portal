@@ -10,12 +10,23 @@
 // every block. Booleans such as bypass stay put. The move happens outside the timed region, the way a
 // host wrapper writes parameters before it calls processBlock. "automated" counts the parameters moved.
 //
+// A processor that takes hub commands (sp::AgentInbox) also gets a new agent layer before every block:
+// a trial of +1 dB, then -1 dB, level, each with a new trial id and layer_rev and a 50 ms ramp, so the
+// agent ramp restarts on every block too. That also happens outside the timed region, where the net
+// thread does it. "layers" counts the trials sent. bench/ab.sh builds this harness over a base checkout
+// that may predate sp/track_model.h, and there it compiles to "layers":0.
+//
 //   rt_bench_<plugin> [--blocks N] [--warmup N] [--processor plugin|alloc]
 //
 // --processor alloc swaps in a test processor that allocates on every block, to prove the counter and
 // the RTSan build catch it.
 
 #include "common/Realtime.h"
+
+#if __has_include("sp/track_model.h")
+	#include "sp/track_model.h"
+	#define SP_BENCH_AGENT_LAYER 1
+#endif
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -170,6 +181,10 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 	for (auto* param : processor->getParameters())
 		if (! param->isBoolean())
 			automated.push_back (param);
+	std::uint64_t layers = 0;
+#ifdef SP_BENCH_AGENT_LAYER
+	auto* agent = dynamic_cast<sp::AgentInbox*> (processor.get());
+#endif
 
 	const auto before = sp::bench::audioAllocations.load();
 	int offset = 0;
@@ -182,6 +197,19 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 		offset += config.block;
 		for (auto* param : automated)
 			param->setValue (i % 2 == 0 ? 0.3f : 0.7f);
+#ifdef SP_BENCH_AGENT_LAYER
+		if (agent != nullptr)
+		{
+			sp::wire::LayerSet set;
+			set.trial = sp::TrialId { layers + 1 };
+			set.op = sp::LayerOp::Trial;
+			set.layer.level = sp::DbDelta { i % 2 == 0 ? 1.0 : -1.0 };
+			set.ramp_ms = 50;
+			set.layer_rev = static_cast<std::uint32_t> (layers + 1);
+			if (agent->layer_set (set).ok)
+				++layers;
+		}
+#endif
 
 		sp::bench::onAudioThread = true;
 		const auto t0 = Clock::now();
@@ -199,11 +227,12 @@ std::uint64_t runConfig (const Options& options, Config config, const ClockFloor
 		total += t;
 	std::sort (times.begin(), times.end());
 	std::printf ("{\"plugin\":\"%s\",\"rate\":%g,\"block\":%d,\"blocks\":%d,\"mean_us\":%.4f,\"p50_us\":%.4f,"
-				 "\"p99_us\":%.4f,\"p999_us\":%.4f,\"max_us\":%.4f,\"allocs\":%llu,\"automated\":%zu,\"tick_us\":%.4f,\"timer_us\":%.4f}\n",
+				 "\"p99_us\":%.4f,\"p999_us\":%.4f,\"max_us\":%.4f,\"allocs\":%llu,\"automated\":%zu,\"layers\":%llu,"
+				 "\"tick_us\":%.4f,\"timer_us\":%.4f}\n",
 				 processor->getName().toRawUTF8(), config.rate, config.block, options.blocks,
 				 micros (total) / options.blocks, percentile (times, 0.5), percentile (times, 0.99),
 				 percentile (times, 0.999), micros (times.back()), static_cast<unsigned long long> (allocations),
-				 automated.size(), floor.tickMicros, floor.timerMicros);
+				 automated.size(), static_cast<unsigned long long> (layers), floor.tickMicros, floor.timerMicros);
 	std::fflush (stdout);
 	return allocations;
 }

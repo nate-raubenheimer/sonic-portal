@@ -21,9 +21,11 @@ namespace sp
 {
 
 // SP Track's net thread. It runs a TrackClient, which finds the hub, registers and reconnects, and it
-// reads the track's state every 250 ms so a change reaches the hub as track_state. The audio thread
-// never touches it. Nothing on the net thread can throw into the host: a token file it cannot read,
-// or any other failure, becomes the link status and a line in the event log.
+// reads the track's state every 250 ms so a change reaches the hub as track_state. The hub's commands
+// go to the AgentInbox on this thread. It owns the track's identity: the uid it mints or a project
+// loads, and the session a welcome binds it to. The audio thread never touches it. Nothing on the net
+// thread can throw into the host: a token file it cannot read, or any other failure, becomes the link
+// status and a line in the event log.
 class TrackNet
 {
 public:
@@ -37,13 +39,25 @@ public:
 		static Files user();
 	};
 
-	// Starts the net thread. `files` empty means Files::user().
-	TrackNet (EventLog&, const juce::AudioProcessor&, TrackUid, ReadState, std::optional<Files> files = std::nullopt);
+	// What a project saves so the track finds its hub again after a reload.
+	struct Identity
+	{
+		TrackUid uid;
+		std::optional<SessionId> boundSession;
+		bool operator== (const Identity&) const = default;
+	};
+
+	// Mints a uid and starts the net thread. `files` empty means Files::user().
+	TrackNet (EventLog&, const juce::AudioProcessor&, AgentInbox&, ReadState, std::optional<Files> files = std::nullopt);
 	// Stops and joins the net thread. Any thread but the audio thread.
 	~TrackNet();
 
 	// What the track window will show. Any thread.
 	net::LinkStatus status() const;
+
+	// Any thread. A new identity reaches the client between two turns, and goes out in the next hello.
+	void setIdentity (const Identity&);
+	Identity identity() const;
 
 private:
 	struct LogSink final : ports::AuditLog
@@ -55,6 +69,7 @@ private:
 
 	void run();
 	void show (const net::LinkStatus&);
+	void syncIdentity(); // net thread, between turns
 
 	EventLog& log;
 	LogSink sink { log };
@@ -66,6 +81,10 @@ private:
 
 	mutable std::mutex statusLock;
 	net::LinkStatus shown;
+
+	mutable std::mutex identityLock;
+	Identity current;
+	bool identityPending = false; // setIdentity ran and the client has not been told yet
 
 	std::atomic<bool> stopping { false };
 	std::thread thread;
