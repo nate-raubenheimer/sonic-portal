@@ -115,16 +115,17 @@ struct WaitingForPlayback {                                     // asks the huma
 };
 struct MeasuringBaseline { WindowSpec spec; MeasureProgress progress; };
 struct Ready { std::shared_ptr<const Snapshot> baseline; };     // baseline held, no trial open
-struct Applying { Trial trial; std::vector<TrackUid> awaiting; Millis deadline{}; };
+struct Applying { Trial trial; std::vector<TrackId> awaiting; Millis deadline{}; };
 struct Settling { Trial trial; WindowSpec spec; MeasureProgress progress; }; // fresh window after the move
 // Only a Neutral verdict lands here, so sp_resolve commit is always allowed in this state.
 struct AwaitingDecision { Trial trial; std::shared_ptr<const Snapshot> after; VerifyReport report; Millis lease_expires{}; };
 // Waits for every commit ack (at most ack_timeout) before Ready, because the registry copy of a
 // committed layer changes only when the track reports it. The hub never invents a committed layer.
-struct Committing { Trial trial; std::shared_ptr<const Snapshot> after; VerifyReport report; std::vector<TrackUid> awaiting; Millis deadline{}; };
+struct Committing { Trial trial; std::shared_ptr<const Snapshot> after; VerifyReport report; std::vector<TrackId> awaiting; Millis deadline{}; };
 struct RollingBack {
-    Trial trial; RollbackCause cause{}; std::vector<TrackUid> awaiting; Millis deadline{};
-    std::optional<VerifyReport> report;                         // set when a verdict caused the rollback
+    Trial trial; RollbackCause cause{}; std::vector<TrackId> awaiting; Millis deadline{};
+    std::optional<VerifyReport> report;                         // set when a verify window completed
+    std::shared_ptr<const Snapshot> after;                      // the verify snapshot, set iff report is set
 };
 enum class PauseReason : std::uint8_t { IterationCap, UserHold };
 struct Paused { PauseReason reason{}; std::shared_ptr<const Snapshot> baseline; };   // only a human can leave
@@ -177,6 +178,7 @@ struct LoopModel {
     int iterations_used = 0;               // applies since the last human "Continue"
     std::optional<TrialSummary> last_trial;
     std::vector<ParkedCall> parked;
+    Millis now{};                          // time of the latest EvTick. Deadlines and the lease count from it.
     std::uint64_t next_trial = 1, next_window = 1, next_checkpoint = 1;
 };
 
@@ -211,15 +213,22 @@ using Effect = std::variant<FxSendLayer, FxArmWindow, FxCancelWindow, FxSaveChec
 struct Transition { LoopModel next; std::vector<Effect> effects; };
 
 // Pure. Declared here, defined in sp-core. Idempotent for repeated Ack, Tick and Transport events.
-// On EvSnapshot in Settling it calls verify() and follows disposition(): Commit sends layer_set commit
-// and enters Committing (then Ready with baseline = after); Rollback enters RollingBack; AskAgent
-// enters AwaitingDecision with a lease. A parked Apply call is completed when the loop reaches Ready,
-// AwaitingDecision, WaitingForPlayback or Paused, or at its deadline. A parked Measure call is
-// completed when the loop reaches Ready or WaitingForPlayback, or at its deadline.
+// EvApply in Ready, admitted and outside the deadband, saves a checkpoint, sends layer_set trial and
+// enters Applying. Once every ack is in, the verify window is armed (Settling), or the loop waits for
+// playback with the trial kept. On EvSnapshot in Settling it calls verify() and follows disposition():
+// Commit sends layer_set commit and enters Committing (then Ready with baseline = after); Rollback
+// enters RollingBack; AskAgent enters AwaitingDecision with a lease. Committing and RollingBack wait
+// for every ack, or ack_timeout, then enter Ready, or Paused once the iteration cap is reached.
+// A parked call, Apply or Measure, is completed when the loop reaches Ready, AwaitingDecision,
+// WaitingForPlayback or Paused, or at its deadline.
 Transition step(LoopModel model, const Event& ev, const LoopConfig& cfg);
 
 // Compares the trial's baseline with the post-move snapshot. Pure.
 VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& limits);
+
+// True when `e` has a target that the baseline already meets within limits.deadband_db. sp_apply
+// refuses such an expectation as within_deadband, so the agent does not chase a balanced mix. Pure.
+bool within_deadband(const Expectation& e, const Snapshot& baseline, const Limits& limits);
 
 // Chooses the window for a baseline or verify measurement. Pure: whole loops, grid aligned,
 // start = now + settle_margin, moved into the loop range and rounded up to the cell hop.
