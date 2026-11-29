@@ -89,8 +89,10 @@ constexpr Disposition disposition(Verdict v) noexcept {
     switch (v) {
         case Verdict::Improved: return Disposition::Commit;
         case Verdict::Neutral:  return Disposition::AskAgent;
-        default:                return Disposition::Rollback;
+        case Verdict::Regressed:
+        case Verdict::Invalid:  return Disposition::Rollback;
     }
+    return Disposition::Rollback;
 }
 
 // ---- States. Each state carries exactly the data that exists in it. ---------------------------

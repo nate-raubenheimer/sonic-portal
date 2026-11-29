@@ -9,4 +9,7 @@ public:
 	Millis now() const override;
 };
 
+// CPU time the calling thread has used, in milliseconds.
+double thread_cpu_ms();
+
 } // namespace sp::net
