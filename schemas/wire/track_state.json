@@ -121,6 +121,11 @@
     },
     "suspended": {
       "type": "boolean"
+    },
+    "bypass": {
+      "type": "boolean",
+      "default": false,
+      "description": "The user's bypass switch. A bypassed track gets no agent moves. Absent means false."
     }
   },
   "required": [

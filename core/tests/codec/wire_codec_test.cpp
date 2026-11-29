@@ -181,6 +181,22 @@ TEST_CASE("track_state refuses eq bands out of order or of the wrong kind") {
     CHECK(std::holds_alternative<Malformed>(parse_to_hub(level_out_of_range.dump())));
 }
 
+TEST_CASE("track_state carries bypass, and a track that leaves it out is not bypassed") {
+    json j = read_json(SP_SCHEMAS_DIR "/examples/wire.track_state.json");
+    const auto bypass = [](const json& line) {
+        const auto p = parse_to_hub(line.dump());
+        REQUIRE(is_envelope(p));
+        return std::get<TrackState>(std::get<Envelope<ToHub>>(p).body).user.bypass;
+    };
+    j["bypass"] = true;
+    CHECK(bypass(j));
+    round_trip(parse_to_hub(j.dump()), j);
+    j.erase("bypass");
+    CHECK_FALSE(bypass(j));
+    j["bypass"] = "yes";
+    CHECK(std::holds_alternative<Malformed>(parse_to_hub(j.dump())));
+}
+
 TEST_CASE("a 768 x 30 cell matrix round-trips bit for bit") {
     constexpr std::size_t frames = 768;
     std::mt19937 rng(20);

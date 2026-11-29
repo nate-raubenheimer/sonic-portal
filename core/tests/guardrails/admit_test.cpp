@@ -152,6 +152,8 @@ TEST_CASE("admit refuses a single move", "[admit]") {
          Rejection::TrackDisconnected},
         {"a track with the agent switched off", {level(kA, 1), width(kB, 1)},
          [](World& w) { w.track(kB).agent_enabled = false; }, 1, Rejection::AgentDisabledOnTrack},
+        {"a bypassed track", {level(kA, 1), level(kB, 1)}, [](World& w) { w.track(kB).user.bypass = true; }, 1,
+         Rejection::TrackBypassed},
         {"a second move on the same control", {level(kA, 1), level(kA, 2)}, none, 1, Rejection::DuplicateControl},
         {"a second EQ move sharing one part", {eq(kA, 2, 1.0, 0.1), eq(kA, 2, std::nullopt, 0.2, 0.2)}, none, 1,
          Rejection::DuplicateControl},
