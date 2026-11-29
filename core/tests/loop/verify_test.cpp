@@ -1,6 +1,5 @@
-// verify() against architecture section 7 and the P13 plan. Snapshots come from core/tests/support/.
-// Masking alerts and mix_check stay empty until P21 (#31), so new_masking and mix_check_changed are
-// checked here only for their silence on empty data. P21 adds the cases that fire them.
+// verify() against architecture section 7 and the P13 plan. Snapshots come from core/tests/support/, which
+// fills masking alerts from fixture cells and mix_check from the master's and tracks' bands_db.
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <memory>
@@ -265,13 +264,92 @@ TEST_CASE("track_lost: a baseline track missing from the verify window turns imp
 	CHECK(c->blocks);
 	CHECK(c->track == test::track_id(kOther));
 	CHECK(r.verdict == Verdict::Regressed);
+	CHECK_FALSE(find(r, "mix_check_changed"));   // the leaf sum lost a track, which is not a moved fader
 }
 
-TEST_CASE("new_masking and mix_check_changed stay silent while snapshots carry no alerts and no mix_check") {
+TEST_CASE("new_masking: a high alert with no high alert for that band and pair in the baseline regresses the trial") {
 	auto p = improved_pair();
-	p.after[1].m.bands_db.fill(-6.0);
+	p.after[0].cells = test::band_cells(Band::UpperMid, -20.0);
+	p.after[1].cells = test::band_cells(Band::UpperMid, -20.0);
 	const auto r = p.verify({cut(Band::UpperMid)});
-	CHECK_FALSE(find(r, "new_masking"));
+
+	const auto* c = find(r, "new_masking");
+	REQUIRE(c);
+	CHECK(c->blocks);
+	CHECK(c->message == "New high masking alert: Guitar masks Bass in upper_mid_2k_4k.");
+	CHECK(r.expectations[0].met);
+	CHECK(r.verdict == Verdict::Regressed);
+}
+
+TEST_CASE("new_masking: a pair already high in the baseline gives nothing, and one that rises from medium counts") {
+	const auto masked = [](Pair& p, double other_before_db) {
+		p.before[0].cells = test::band_cells(Band::UpperMid, -20.0);
+		p.before[1].cells = test::band_cells(Band::UpperMid, other_before_db);
+		p.after[0].cells = test::band_cells(Band::UpperMid, -20.0);
+		p.after[1].cells = test::band_cells(Band::UpperMid, -20.0);
+	};
+	auto already = improved_pair();
+	masked(already, -21.0);   // 1 dB apart: -0.5 dB, high
+	const auto ra = already.verify({cut(Band::UpperMid)});
+	CHECK_FALSE(find(ra, "new_masking"));
+	CHECK(ra.verdict == Verdict::Improved);
+
+	auto rose = improved_pair();
+	masked(rose, -26.0);      // 6 dB apart: -3.96 dB, medium
+	const auto rr = rose.verify({cut(Band::UpperMid)});
+	CHECK(find(rr, "new_masking"));
+	CHECK(rr.verdict == Verdict::Regressed);
+}
+
+TEST_CASE("an overlap_db expectation reads the pair's alert, and a high alert that drops out of the verify window is met") {
+	Pair p;
+	p.before[0].cells = test::band_cells(Band::UpperMid, -20.0);
+	p.before[1].cells = test::band_cells(Band::UpperMid, -20.0);
+	const auto r = p.verify({OverlapExpect{test::track_id(kOther), test::track_id(kMoved), Band::UpperMid}});
+
+	CHECK(r.expectations[0].before == 0.0);
+	CHECK(r.expectations[0].after == -10.0);
+	CHECK(r.expectations[0].met);
+	CHECK(r.verdict == Verdict::Improved);
+}
+
+TEST_CASE("mix_check_changed: a mix_check shift over 1.5 dB that no moved track explains invalidates the trial") {
+	// Both tracks read 0 dB in every band, so the baseline master at 0 dB reads 3 dB under the leaf sum.
+	auto fader = improved_pair();
+	fader.master_after.bands_db.fill(-2.0);   // the master moved 2 dB and no track's bands did
+	const auto r = fader.verify({cut(Band::UpperMid)});
+
+	const auto* c = find(r, "mix_check_changed");
+	REQUIRE(c);
+	CHECK(c->blocks);
+	CHECK(c->message.starts_with("The master moved 2.0 dB against the tracks"));
+	CHECK(r.verdict == Verdict::Invalid);
+}
+
+TEST_CASE("mix_check_changed: the moved tracks' own band changes explain the shift they cause") {
+	// A group move: both tracks down 2 dB under the master, so mix_check shifts by 2 dB.
+	const auto group_move = [](Pair& p) {
+		for (auto& t : p.after) t.m.bands_db.fill(-2.0);
+	};
+	auto moved = improved_pair();
+	moved.after[1].layer.level = DbDelta{-2.0};
+	group_move(moved);
+	const auto rm = moved.verify({cut(Band::UpperMid)});
+	CHECK_FALSE(find(rm, "mix_check_changed"));
+	CHECK(rm.verdict == Verdict::Improved);
+
+	auto unmoved = improved_pair();   // the same shift with no agent layer change behind it
+	unmoved.after[0].layer = {};
+	group_move(unmoved);
+	CHECK(find(unmoved.verify({cut(Band::UpperMid)}), "mix_check_changed"));
+}
+
+TEST_CASE("mix_check_changed: silent while either window's mix_check is unknown") {
+	auto p = improved_pair();
+	for (auto* side : {&p.before, &p.after})
+		for (auto& t : *side) t.role = Role::Group;   // no leaf track, so mix_check is unknown
+	p.master_after.bands_db.fill(-2.0);
+	const auto r = p.verify({cut(Band::UpperMid)});
 	CHECK_FALSE(find(r, "mix_check_changed"));
 	CHECK(r.verdict == Verdict::Improved);
 }
