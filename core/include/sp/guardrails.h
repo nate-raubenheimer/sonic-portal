@@ -115,7 +115,7 @@ using Move = std::variant<LevelMove, PanMove, WidthMove, EqMove>;
 // ---- Outcomes --------------------------------------------------------------------------------
 
 enum class Rejection : std::uint8_t {
-    NonFinite, UnknownTrack, TrackDisconnected, TrackIsMaster, AgentDisabledOnTrack,
+    NonFinite, UnknownTrack, TrackDisconnected, TrackIsMaster, AgentDisabledOnTrack, TrackBypassed,
     BelowMinMove, AtLimit, WithinDeadband, TooManyMoves, TooManyTracks, DuplicateControl,
     IterationCapReached, WrongLoopState, TrialPending, NoBaseline, StaleSnapshot, SessionMismatch,
 };
@@ -182,7 +182,7 @@ public:
     // user_rev or committed layer that differs from its stamp. The comparison is by value, so a commit
     // keeps the verify snapshot current and a rollback makes the old baseline current again.
     // Per move, first match wins: NonFinite, UnknownTrack, TrackIsMaster, TrackDisconnected,
-    // AgentDisabledOnTrack, DuplicateControl (an earlier move in the call named the same control),
+    // AgentDisabledOnTrack, TrackBypassed, DuplicateControl (an earlier move in the call named the same control),
     // then each delta is clamped into reach() and a move whose clamped delta is below min_move is
     // refused (AtLimit when a limit did the shrinking, BelowMinMove when the request itself was too
     // small). An EqMove is admitted or refused whole, and its clamp is the most lasting of its parts.
