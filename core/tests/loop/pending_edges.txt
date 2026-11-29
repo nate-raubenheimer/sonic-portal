@@ -1,7 +1,2 @@
 # Edges of the loop diagram (docs/architecture/README.md section 7) that no step() test covers yet.
-# P16 removes the interruption edges. edge_coverage.py fails on a stale line.
-
-# Interruptions and human controls (P16)
-Ready->Idle
-Paused->Ready
-Idle->Faulted
+# Every edge is covered. edge_coverage.py fails on a stale line.

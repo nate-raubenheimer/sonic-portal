@@ -18,6 +18,17 @@ bool window_survives(const TransportView& now, const TransportView& before) {
 	return now.playing && !loop_off(now) && now.jump_epoch == before.jump_epoch;
 }
 
+// A baseline describes the loop the host plays until the tempo changes or the host plays another loop.
+// The loop now is compared with the window the baseline heard, so a loop moved while stopped counts too.
+bool baseline_holds(const Snapshot& baseline, const TransportView& now, const TransportView& before, const LoopConfig& cfg) {
+	if (now.tempo_bpm != before.tempo_bpm) return false;
+	const WindowSpec& heard = baseline.window();
+	const auto next = plan_window(now, cfg, heard.id, heard.loops);
+	if (!next) return true;   // stopped or looping off: no loop to compare with yet
+	const auto* range = std::get_if<LoopRange>(&now.loop);
+	return next->length_samples == heard.length_samples && (!range || (range->start <= heard.start && heard.start < range->end));
+}
+
 // Arms the next window when plan_window gives one.
 std::optional<WindowSpec> arm_window(LoopModel& m, const LoopConfig& cfg, std::optional<std::int32_t> loops,
                                      std::vector<Effect>& fx) {
@@ -45,6 +56,11 @@ LoopState start_baseline(LoopModel& m, const LoopConfig& cfg, std::optional<std:
 	const auto spec = arm_window(m, cfg, loops, fx);
 	if (!spec) return WaitingForPlayback{no_window(m.transport), std::nullopt, loops};
 	return MeasuringBaseline{*spec, progress_of(*spec)};
+}
+
+LoopState restart_baseline(LoopModel& m, const LoopConfig& cfg, const MeasuringBaseline& measuring, std::vector<Effect>& fx) {
+	fx.emplace_back(FxCancelWindow{measuring.spec.id});
+	return start_baseline(m, cfg, measuring.spec.loops, fx);
 }
 
 // The verify window measures as many loops as the baseline did, so both hear the same music. With no
@@ -75,7 +91,7 @@ LoopState open_trial(LoopModel& m, const LoopConfig& cfg, Ready r, const EvApply
 	t.expect = e.expect;
 	t.reason = e.reason;
 	t.baseline = std::move(r.baseline);
-	++m.iterations_used;
+	if (m.iterations_used++ == 0) fx.emplace_back(FxSaveCheckpoint{CheckpointId{0}});   // the start of the pass
 	m.parked.push_back({e.call, Tool::Apply, e.deadline});
 	fx.emplace_back(FxSaveCheckpoint{t.checkpoint});
 	send_layers(t, LayerOp::Trial, cfg, fx);
@@ -91,8 +107,8 @@ LoopState commit(LoopModel& m, const LoopConfig& cfg, Trial trial, std::shared_p
 	                  later(m.now, cfg.ack_timeout)};
 }
 
-LoopState roll_back(LoopModel& m, const LoopConfig& cfg, Trial trial, RollbackCause cause, std::vector<Effect>& fx,
-                    std::optional<VerifyReport> report = std::nullopt, std::shared_ptr<const Snapshot> after = nullptr) {
+RollingBack roll_back(LoopModel& m, const LoopConfig& cfg, Trial trial, RollbackCause cause, std::vector<Effect>& fx,
+                      std::optional<VerifyReport> report = std::nullopt, std::shared_ptr<const Snapshot> after = nullptr) {
 	send_layers(trial, LayerOp::Rollback, cfg, fx);
 	auto awaiting = tracks_of(trial);
 	return RollingBack{std::move(trial), cause, std::move(awaiting), later(m.now, cfg.ack_timeout), std::move(report),
@@ -111,23 +127,41 @@ LoopState follow_verdict(LoopModel& m, const LoopConfig& cfg, Trial trial, std::
 	}
 }
 
-// The trial is over. The loop holds `baseline`, or pauses once the pass has used its iteration cap.
-LoopState end_trial(LoopModel& m, const LoopConfig& cfg, TrialSummary summary, std::shared_ptr<const Snapshot> baseline) {
+// The trial is over. The loop pauses on Hold or once the pass has used its iteration cap. Otherwise it
+// holds `baseline` in Ready, or returns to Idle when a lost track left no baseline (null) to hold.
+LoopState end_trial(LoopModel& m, const LoopConfig& cfg, TrialSummary summary, std::shared_ptr<const Snapshot> baseline,
+                    bool hold) {
 	m.last_trial = std::move(summary);
+	if (hold) return Paused{PauseReason::UserHold, std::move(baseline)};
 	if (m.iterations_used >= std::min(cfg.limits.iteration_cap, Limits::iteration_cap_ceiling))
 		return Paused{PauseReason::IterationCap, std::move(baseline)};
+	if (!baseline) return Idle{};
 	return Ready{std::move(baseline)};
 }
 
-LoopState committed(LoopModel& m, const LoopConfig& cfg, Committing c) {
-	auto after = c.after;
+// Why a commit or rollback ends. Hold, or a lost track, ends it before its acks are in. No apply can
+// follow at once: Paused waits for a human and Idle for a fresh baseline, so the late acks are not needed.
+enum class TrialEnd : std::uint8_t { Acked, Hold, TrackLost };
+
+// A track lost during the trial was in every baseline the trial holds, so the loop keeps none.
+LoopState committed(LoopModel& m, const LoopConfig& cfg, Committing c, TrialEnd end = TrialEnd::Acked) {
+	auto baseline = end == TrialEnd::TrackLost ? nullptr : c.after;
 	return end_trial(m, cfg, {c.trial.id, std::move(c.trial.reason), TrialOutcome::Committed, std::nullopt,
-	                          std::move(c.report), std::move(c.after)}, std::move(after));
+	                          std::move(c.report), std::move(c.after)}, std::move(baseline), end == TrialEnd::Hold);
 }
 
-LoopState rolled_back(LoopModel& m, const LoopConfig& cfg, RollingBack r) {
+LoopState rolled_back(LoopModel& m, const LoopConfig& cfg, RollingBack r, TrialEnd end = TrialEnd::Acked) {
+	const bool hold = end == TrialEnd::Hold || r.cause == RollbackCause::UserHold;
+	auto baseline = end == TrialEnd::TrackLost || r.cause == RollbackCause::TrackLost ? nullptr : std::move(r.trial.baseline);
 	return end_trial(m, cfg, {r.trial.id, std::move(r.trial.reason), TrialOutcome::RolledBack, r.cause,
-	                          std::move(r.report), std::move(r.after)}, std::move(r.trial.baseline));
+	                          std::move(r.report), std::move(r.after)}, std::move(baseline), hold);
+}
+
+// A lost track rolls back the open trial and never acks, so the rollback waits for the other tracks only.
+LoopState lost_track_rolls_back(LoopModel& m, const LoopConfig& cfg, RollingBack r, TrackUid lost) {
+	std::erase(r.awaiting, TrackId::from_uid(lost));
+	if (!r.awaiting.empty()) return r;
+	return rolled_back(m, cfg, std::move(r));
 }
 
 // Takes the acking track off `awaiting` when the ack answers this trial's `op`. A commit or rollback
@@ -147,12 +181,29 @@ std::optional<Rejection> refusal(const EvApply& e, const Snapshot& baseline, con
 	return std::nullopt;
 }
 
+// True while a trial is open: its layers are on the tracks.
+template <class S> bool trial_open(const S& s) {
+	if constexpr (requires { s.trial; }) return true;
+	else if constexpr (std::is_same_v<S, WaitingForPlayback>) return s.resume_verify.has_value();
+	else return false;
+}
+
 // Why sp_apply is refused outside Ready.
 template <class S> Rejection refusal_outside_ready(const S& s) {
-	if constexpr (requires { s.trial; }) return Rejection::TrialPending;
-	else if constexpr (std::is_same_v<S, WaitingForPlayback>) return s.resume_verify ? Rejection::TrialPending : Rejection::NoBaseline;
-	else if constexpr (std::is_same_v<S, Paused> || std::is_same_v<S, Faulted>) return Rejection::WrongLoopState;
+	if (trial_open(s)) return Rejection::TrialPending;
+	if constexpr (std::is_same_v<S, Paused>)
+		return s.reason == PauseReason::IterationCap ? Rejection::IterationCapReached : Rejection::WrongLoopState;
+	else if constexpr (std::is_same_v<S, Faulted>) return Rejection::WrongLoopState;
 	else return Rejection::NoBaseline;
+}
+
+// sp_resolve revert_all restores checkpoint 0, the committed layers at the start of the pass. Before the
+// pass's first apply nothing has moved and no checkpoint 0 is saved: the call changes nothing.
+bool revert_all(LoopModel& m, const EvResolve& e, std::vector<Effect>& fx) {
+	fx.emplace_back(FxCompleteCall{e.call});
+	if (m.iterations_used == 0) return false;
+	fx.emplace_back(FxRestoreCheckpoint{CheckpointId{0}});
+	return true;
 }
 
 // Answers and forgets each parked call that `done` selects, in the order the calls arrived.
@@ -168,10 +219,11 @@ void complete(LoopModel& m, std::vector<Effect>& fx, Done done) {
 	m.parked = std::move(kept);
 }
 
-// A parked caller has its answer once the agent or the human has to act.
+// A parked caller has its answer once the agent or the human has to act, or nothing more will happen.
 bool at_rest(const LoopState& s) {
-	return std::holds_alternative<Ready>(s) || std::holds_alternative<AwaitingDecision>(s) ||
-	       std::holds_alternative<WaitingForPlayback>(s) || std::holds_alternative<Paused>(s);
+	return std::holds_alternative<Idle>(s) || std::holds_alternative<Ready>(s) || std::holds_alternative<AwaitingDecision>(s) ||
+	       std::holds_alternative<WaitingForPlayback>(s) || std::holds_alternative<Paused>(s) ||
+	       std::holds_alternative<Faulted>(s);
 }
 
 } // namespace
@@ -206,8 +258,7 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 		},
 		[&](MeasuringBaseline measuring, const EvTransport& e) -> LoopState {
 			if (window_survives(e.view, before)) return measuring;
-			fx.emplace_back(FxCancelWindow{measuring.spec.id});
-			return start_baseline(m, cfg, measuring.spec.loops, fx);
+			return restart_baseline(m, cfg, measuring, fx);
 		},
 		[&](MeasuringBaseline measuring, const EvProgress& e) -> LoopState {
 			if (e.progress.window == measuring.spec.id) measuring.progress = e.progress;
@@ -219,8 +270,7 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 		},
 		[&](MeasuringBaseline measuring, const EvWindowAborted& e) -> LoopState {
 			if (e.window != measuring.spec.id) return measuring;
-			fx.emplace_back(FxCancelWindow{measuring.spec.id});
-			return start_baseline(m, cfg, measuring.spec.loops, fx);
+			return restart_baseline(m, cfg, measuring, fx);
 		},
 
 		// ---- trial path ----
@@ -268,18 +318,37 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 			return start_verify(m, cfg, std::move(s.trial), fx);
 		},
 		[&](AwaitingDecision d, const EvResolve& e) -> LoopState {
-			if (e.action == EvResolve::Action::RevertAll || e.trial != d.trial.id) {
+			if (e.action == EvResolve::Action::RevertAll) {
+				fx.emplace_back(FxRefuseCall{e.call, Rejection::TrialPending});
+				return d;
+			}
+			if (e.trial != d.trial.id) {
 				fx.emplace_back(FxRefuseCall{e.call, Rejection::WrongLoopState});
 				return d;
 			}
 			LoopState next = e.action == EvResolve::Action::Commit
 				? commit(m, cfg, std::move(d.trial), std::move(d.after), std::move(d.report), fx)
-				: roll_back(m, cfg, std::move(d.trial), RollbackCause::AgentRequested, fx, std::move(d.report), std::move(d.after));
+				: LoopState{roll_back(m, cfg, std::move(d.trial), RollbackCause::AgentRequested, fx, std::move(d.report),
+				                      std::move(d.after))};
 			fx.emplace_back(FxCompleteCall{e.call});
 			return next;
 		},
+		[&](Idle i, const EvResolve& e) -> LoopState {
+			if (e.action == EvResolve::Action::RevertAll) revert_all(m, e, fx);
+			else fx.emplace_back(FxRefuseCall{e.call, Rejection::WrongLoopState});
+			return i;
+		},
+		[&](Ready r, const EvResolve& e) -> LoopState {
+			if (e.action != EvResolve::Action::RevertAll) {
+				fx.emplace_back(FxRefuseCall{e.call, Rejection::WrongLoopState});
+				return r;
+			}
+			if (revert_all(m, e, fx)) return Idle{};   // the baseline heard the layers revert_all replaced
+			return r;
+		},
 		[&](auto s, const EvResolve& e) -> LoopState {
-			fx.emplace_back(FxRefuseCall{e.call, Rejection::WrongLoopState});
+			const bool revert = e.action == EvResolve::Action::RevertAll;
+			fx.emplace_back(FxRefuseCall{e.call, revert && trial_open(s) ? Rejection::TrialPending : Rejection::WrongLoopState});
 			return s;
 		},
 		[&](AwaitingDecision d, const EvTick& e) -> LoopState {
@@ -302,6 +371,73 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 			if (e.now < r.deadline) return r;
 			return rolled_back(m, cfg, std::move(r));
 		},
+
+		// ---- interruptions and human controls ----
+		[&](Ready r, const EvTransport& e) -> LoopState {
+			if (baseline_holds(*r.baseline, e.view, before, cfg)) return r;
+			return Idle{};
+		},
+		[&](Paused p, const EvTransport& e) -> LoopState {
+			if (p.baseline && !baseline_holds(*p.baseline, e.view, before, cfg)) p.baseline = nullptr;
+			return p;
+		},
+
+		[&](MeasuringBaseline measuring, const EvTrackLost&) -> LoopState { return restart_baseline(m, cfg, measuring, fx); },
+		[&](Ready, const EvTrackLost&) -> LoopState { return Idle{}; },   // the baseline heard the lost track
+		[&](WaitingForPlayback w, const EvTrackLost& e) -> LoopState {
+			if (!w.resume_verify) return w;
+			return lost_track_rolls_back(m, cfg, roll_back(m, cfg, std::move(*w.resume_verify), RollbackCause::TrackLost, fx),
+			                             e.track);
+		},
+		[&](Applying a, const EvTrackLost& e) -> LoopState {
+			return lost_track_rolls_back(m, cfg, roll_back(m, cfg, std::move(a.trial), RollbackCause::TrackLost, fx), e.track);
+		},
+		[&](Settling s, const EvTrackLost& e) -> LoopState {
+			fx.emplace_back(FxCancelWindow{s.spec.id});
+			return lost_track_rolls_back(m, cfg, roll_back(m, cfg, std::move(s.trial), RollbackCause::TrackLost, fx), e.track);
+		},
+		[&](AwaitingDecision d, const EvTrackLost& e) -> LoopState {
+			return lost_track_rolls_back(m, cfg, roll_back(m, cfg, std::move(d.trial), RollbackCause::TrackLost, fx,
+			                                               std::move(d.report), std::move(d.after)), e.track);
+		},
+		[&](Committing c, const EvTrackLost&) -> LoopState { return committed(m, cfg, std::move(c), TrialEnd::TrackLost); },
+		[&](RollingBack r, const EvTrackLost&) -> LoopState { return rolled_back(m, cfg, std::move(r), TrialEnd::TrackLost); },
+		[&](Paused p, const EvTrackLost&) -> LoopState {
+			p.baseline = nullptr;
+			return p;
+		},
+
+		[&](Idle, const EvUserHold&) -> LoopState { return Paused{PauseReason::UserHold, nullptr}; },
+		[&](WaitingForPlayback w, const EvUserHold&) -> LoopState {
+			if (!w.resume_verify) return Paused{PauseReason::UserHold, nullptr};
+			return roll_back(m, cfg, std::move(*w.resume_verify), RollbackCause::UserHold, fx);
+		},
+		[&](MeasuringBaseline measuring, const EvUserHold&) -> LoopState {
+			fx.emplace_back(FxCancelWindow{measuring.spec.id});
+			return Paused{PauseReason::UserHold, nullptr};
+		},
+		[&](Ready r, const EvUserHold&) -> LoopState { return Paused{PauseReason::UserHold, std::move(r.baseline)}; },
+		[&](Applying a, const EvUserHold&) -> LoopState {
+			return roll_back(m, cfg, std::move(a.trial), RollbackCause::UserHold, fx);
+		},
+		[&](Settling s, const EvUserHold&) -> LoopState {
+			fx.emplace_back(FxCancelWindow{s.spec.id});
+			return roll_back(m, cfg, std::move(s.trial), RollbackCause::UserHold, fx);
+		},
+		[&](AwaitingDecision d, const EvUserHold&) -> LoopState {
+			return roll_back(m, cfg, std::move(d.trial), RollbackCause::UserHold, fx, std::move(d.report), std::move(d.after));
+		},
+		// The commit or rollback is already sent, so it stands. The trial ends now.
+		[&](Committing c, const EvUserHold&) -> LoopState { return committed(m, cfg, std::move(c), TrialEnd::Hold); },
+		[&](RollingBack r, const EvUserHold&) -> LoopState { return rolled_back(m, cfg, std::move(r), TrialEnd::Hold); },
+
+		[&](Paused p, const EvUserContinue&) -> LoopState {
+			m.iterations_used = 0;
+			if (!p.baseline) return Idle{};
+			return Ready{std::move(p.baseline)};
+		},
+
+		[&](Idle, const EvFault& e) -> LoopState { return Faulted{e.what}; },
 
 		[](auto s, const auto&) -> LoopState { return s; },
 	}, std::move(m.state), ev);

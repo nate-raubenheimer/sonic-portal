@@ -17,7 +17,7 @@ struct IntId {
 struct SnapshotTag {}; using SnapshotId   = IntId<SnapshotTag>;   // "snap_042"
 struct WindowTag {};   using WindowId     = IntId<WindowTag>;     // one measurement window
 struct TrialTag {};    using TrialId      = IntId<TrialTag>;      // one apply -> verify -> resolve cycle
-struct CheckpointTag {}; using CheckpointId = IntId<CheckpointTag>; // 0 = session baseline
+struct CheckpointTag {}; using CheckpointId = IntId<CheckpointTag>; // 0 = the start of the pass (revert_all)
 struct ConnTag {};     using ConnId       = IntId<ConnTag>;       // one TCP connection, hub-local
 struct SeqTag {};      using Seq          = IntId<SeqTag>;        // per-sender message counter
 

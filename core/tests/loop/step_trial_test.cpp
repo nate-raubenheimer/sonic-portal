@@ -8,143 +8,10 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "step_hub.h"
+#include "step_rig.h"
 
 using namespace sp;
 using namespace sp::test;
-
-namespace {
-
-const char* const kGuitar = "trk_0000a1";
-const char* const kBass = "trk_0000b2";
-constexpr auto kUpperMid = static_cast<std::size_t>(Band::UpperMid);
-
-// The uid whose short id is `id`, as the hub would see it on the track's connection.
-TrackUid uid_of(const char* id) {
-	TrackUid uid;
-	const std::string hex = std::string(id).substr(4);
-	for (std::size_t i = 0; i < 3; ++i) uid.u.bytes[i] = static_cast<std::uint8_t>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
-	return uid;
-}
-
-EvLayerAck ack(const char* track, std::uint64_t trial, LayerOp op, bool ok = true) {
-	return EvLayerAck{uid_of(track), TrialId{trial}, op, ok};
-}
-
-EvResolve resolve(std::uint64_t call, EvResolve::Action action, std::optional<std::uint64_t> trial = 1) {
-	std::optional<TrialId> id;
-	if (trial) id = TrialId{*trial};
-	return EvResolve{CallId{call}, action, id};
-}
-
-// Guitar's upper mids are 0 dB in the baseline. The verify window sets them, which drives the verdict of
-// the usual expectation, cut(): -3 dB meets it, 0 dB misses it, +3 dB goes the wrong way.
-std::vector<FixtureTrack> mix(double guitar_upper_mid = 0.0, std::uint32_t guitar_user_rev = 0) {
-	FixtureTrack guitar{kGuitar}, bass{kBass};
-	guitar.name = "Guitar";
-	guitar.m.lufs = -18.0;
-	guitar.m.tonal_db[kUpperMid] = guitar_upper_mid;
-	guitar.user_rev = guitar_user_rev;
-	bass.name = "Bass";
-	bass.m.lufs = -16.0;
-	return {guitar, bass};
-}
-
-Expectation cut(std::optional<double> target = std::nullopt) {
-	return BandExpect{track_id(kGuitar), Band::UpperMid, BandMetric::TonalDb, Direction::Down, target};
-}
-
-Expectation guitar_lufs_down(double target) {
-	return ScalarExpect{track_id(kGuitar), ScalarMetric::Lufs, Direction::Down, target};
-}
-
-std::vector<Move> both_tracks() {
-	return {LevelMove{track_id(kGuitar), DbDelta{-2.0}}, LevelMove{track_id(kBass), DbDelta{1.0}}};
-}
-
-TrackView view(const char* id, std::uint32_t user_rev = 0) {
-	return TrackView{track_id(id), true, true, Role::Track, UserParams{}, AgentLayer{}, user_rev};
-}
-
-// A loop in Ready with a baseline of mix(), measured over `loops` loops, at fake time 5 s.
-struct Rig {
-	Hub hub;
-	std::shared_ptr<const Snapshot> baseline;
-	std::vector<TrackView> views{view(kGuitar), view(kBass)};
-
-	explicit Rig(std::int32_t loops = 1) {
-		hub.send(EvTick{Millis{5'000}});
-		hub.send(EvTransport{playing()});
-		hub.send(measure(100, 25'000, loops));
-		baseline = hub.snapshot_of(hub.window(), mix());
-		hub.send(EvSnapshot{baseline});
-		REQUIRE(std::holds_alternative<Ready>(hub.model.state));
-	}
-
-	EvApply apply(std::uint64_t call, std::vector<Move> moves = both_tracks(), std::vector<Expectation> expect = {cut()},
-	              bool dry_run = false, std::int64_t deadline_ms = 25'000) {
-		const GuardrailEngine engine{hub.cfg.limits};
-		const auto* ready = std::get_if<Ready>(&hub.model.state);
-		const auto& held = ready ? ready->baseline : baseline;
-		return EvApply{CallId{call}, held->id(), engine.admit(moves, views, *held, hub.model.iterations_used),
-		               std::move(expect), "cut the guitar's upper mids", dry_run, Millis{deadline_ms}};
-	}
-
-	// sp_apply admitted and every trial layer acked: Settling.
-	void settle(std::uint64_t call = 1) {
-		hub.send(apply(call));
-		REQUIRE(std::holds_alternative<Applying>(hub.model.state));
-		const auto id = std::get<Applying>(hub.model.state).trial.id.v;
-		hub.send(ack(kGuitar, id, LayerOp::Trial));
-		hub.send(ack(kBass, id, LayerOp::Trial));
-		REQUIRE(std::holds_alternative<Settling>(hub.model.state));
-	}
-
-	const WindowSpec& verify_window() const { return std::get<Settling>(hub.model.state).spec; }
-
-	// The verify window completes with the guitar's upper mids at `upper_mid`.
-	std::shared_ptr<const Snapshot> verify(double upper_mid, std::uint32_t guitar_user_rev = 0) {
-		auto after = hub.snapshot_of(verify_window(), mix(upper_mid, guitar_user_rev));
-		hub.send(EvSnapshot{after});
-		return after;
-	}
-
-	std::uint64_t trial_id() const {
-		return std::visit([](const auto& s) -> std::uint64_t {
-			if constexpr (requires { s.trial; }) return s.trial.id.v;
-			else return 0;
-		}, hub.model.state);
-	}
-
-	void ack_all(LayerOp op) {
-		const auto id = trial_id();
-		hub.send(ack(kGuitar, id, op));
-		hub.send(ack(kBass, id, op));
-	}
-};
-
-struct Sent { std::string track; LayerOp op; std::uint64_t trial; double level; };
-
-std::vector<Sent> sent(const std::vector<Effect>& fx) {
-	std::vector<Sent> out;
-	for (const auto& s : effects<FxSendLayer>(fx)) out.push_back({s.track.str(), s.op, s.trial.v, s.layer.level.v});
-	return out;
-}
-
-bool same(const std::vector<Sent>& a, const std::vector<Sent>& b) {
-	if (a.size() != b.size()) return false;
-	for (std::size_t i = 0; i < a.size(); ++i)
-		if (a[i].track != b[i].track || a[i].op != b[i].op || a[i].trial != b[i].trial || a[i].level != b[i].level) return false;
-	return true;
-}
-
-std::vector<Rejection> refused(const std::vector<Effect>& fx) {
-	std::vector<Rejection> out;
-	for (const auto& r : effects<FxRefuseCall>(fx)) out.push_back(r.why);
-	return out;
-}
-
-} // namespace
 
 TEST_CASE("sp_apply admitted saves a checkpoint, sends each trial layer and parks the call", "[edge:Ready->Applying]") {
 	Rig rig;
@@ -159,9 +26,11 @@ TEST_CASE("sp_apply admitted saves a checkpoint, sends each trial layer and park
 	CHECK(applying->deadline == Millis{5'000 + 1'500});
 	CHECK(rig.hub.model.iterations_used == 1);
 
-	REQUIRE(rig.hub.fx.size() == 3);
+	REQUIRE(rig.hub.fx.size() == 4);
 	REQUIRE(std::holds_alternative<FxSaveCheckpoint>(rig.hub.fx[0]));     // before any layer moves
-	CHECK(std::get<FxSaveCheckpoint>(rig.hub.fx[0]).id == CheckpointId{1});
+	CHECK(std::get<FxSaveCheckpoint>(rig.hub.fx[0]).id == CheckpointId{0});   // the pass's first apply: revert_all's
+	REQUIRE(std::holds_alternative<FxSaveCheckpoint>(rig.hub.fx[1]));
+	CHECK(std::get<FxSaveCheckpoint>(rig.hub.fx[1]).id == CheckpointId{1});
 	CHECK(same(sent(rig.hub.fx), {{kGuitar, LayerOp::Trial, 1, -2.0}, {kBass, LayerOp::Trial, 1, 1.0}}));
 	for (const auto& s : effects<FxSendLayer>(rig.hub.fx)) CHECK(s.ramp == Millis{50});
 	CHECK(completed(rig.hub.fx).empty());
@@ -356,10 +225,12 @@ TEST_CASE("sp_resolve commit commits a neutral trial and is answered at once", "
 	REQUIRE(std::holds_alternative<AwaitingDecision>(rig.hub.model.state));
 	const std::string before = describe(rig.hub.model);
 
-	for (const auto& wrong : {resolve(2, EvResolve::Action::Commit, 9), resolve(3, EvResolve::Action::Commit, std::nullopt),
-	                          resolve(4, EvResolve::Action::RevertAll)}) {
+	const std::pair<EvResolve, Rejection> wrongs[] = {{resolve(2, EvResolve::Action::Commit, 9), Rejection::WrongLoopState},
+	                                                  {resolve(3, EvResolve::Action::Commit, std::nullopt), Rejection::WrongLoopState},
+	                                                  {resolve(4, EvResolve::Action::RevertAll), Rejection::TrialPending}};
+	for (const auto& [wrong, why] : wrongs) {
 		rig.hub.send(wrong);
-		CHECK(refused(rig.hub.fx) == std::vector<Rejection>{Rejection::WrongLoopState});
+		CHECK(refused(rig.hub.fx) == std::vector<Rejection>{why});
 		CHECK(completed(rig.hub.fx).empty());
 		CHECK(describe(rig.hub.model) == before);
 	}
@@ -481,7 +352,7 @@ TEST_CASE("the trial that uses the last iteration pauses the loop and answers it
 	CHECK(next_action(rig.hub.model) == NextAction::AskUserToApprove);
 
 	rig.hub.send(rig.apply(3));
-	CHECK(refused(rig.hub.fx) == std::vector<Rejection>{Rejection::WrongLoopState});
+	CHECK(refused(rig.hub.fx) == std::vector<Rejection>{Rejection::IterationCapReached});
 	CHECK(std::holds_alternative<Paused>(rig.hub.model.state));
 }
 
