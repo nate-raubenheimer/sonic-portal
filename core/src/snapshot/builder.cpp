@@ -66,7 +66,7 @@ std::shared_ptr<const Snapshot> SnapshotBuilder::complete_if_ready() {
         // A track with no frames sent no cells, and it would leave the other tracks no shared frame.
         if (r.result->cells.frames() > 0) cells.push_back({r.track.stamp.id, &r.result->cells});
     }
-    s->masking_ = masking_alerts(cells);
+    if (masking_) s->masking_ = masking_alerts(cells);
     s->mix_check_ = mix_check(w.master->bands_db, leaf_bands);
     open_.reset();
 

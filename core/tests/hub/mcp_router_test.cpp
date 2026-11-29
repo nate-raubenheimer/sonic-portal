@@ -32,7 +32,7 @@ TEST_CASE("Without the install's token every request is a 401 that reveals nothi
     const std::string list = R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})";
     for (auto bearer : {std::optional<std::string_view>{}, std::optional<std::string_view>{"wrong"},
                         std::optional<std::string_view>{std::string_view(test::kToken).substr(1)}}) {
-        hub::McpReply r = rig.post(list, bearer);
+        ports::McpReply r = rig.post(list, bearer);
         CHECK(r.status == 401);
         CHECK(r.body.empty());
         CHECK(rig.audit.last()["status"] == 401);
@@ -70,14 +70,14 @@ TEST_CASE("An MCP-Protocol-Version header outside the four is a 400") {
     test::HubRig rig;
     const std::string ping = R"({"jsonrpc":"2.0","id":"a","method":"ping"})";
     CHECK(rig.post(ping, test::kToken, "2024-11-05").status == 400);
-    hub::McpReply ok = rig.post(ping, test::kToken, "2025-06-18");
+    ports::McpReply ok = rig.post(ping, test::kToken, "2025-06-18");
     CHECK(ok.status == 200);
     CHECK(json::parse(ok.body) == json{{"jsonrpc", "2.0"}, {"id", "a"}, {"result", json::object()}});
 }
 
 TEST_CASE("A notification or a client's response is a 202 with no body") {
     test::HubRig rig;
-    hub::McpReply r = rig.post(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
+    ports::McpReply r = rig.post(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
     CHECK(r.status == 202);
     CHECK(r.body.empty());
     CHECK(rig.audit.last()["method"] == "notifications/initialized");
@@ -101,23 +101,28 @@ TEST_CASE("Malformed messages get the JSON-RPC error codes") {
     CHECK(rig.audit.last()["error"] == -32601);
 }
 
-TEST_CASE("tools/list lists sp_status alone, with the input schema from schemas/tools") {
+TEST_CASE("tools/list lists sp_status and sp_measure, with the input schemas from schemas/tools") {
     test::HubRig rig;
     json tools = rig.call("tools/list")["result"]["tools"];
-    REQUIRE(tools.size() == 1);
-    const json& t = tools[0];
-    CHECK(t["name"] == "sp_status");
-    CHECK(t["annotations"] == json{{"readOnlyHint", true}, {"openWorldHint", false}});
-
-    json schema = schema_file("sp_status.input.json");
-    for (const char* meta : {"$schema", "$id", "title", "description"}) schema.erase(meta);
-    CHECK(t["inputSchema"] == schema);
+    REQUIRE(tools.size() == 2);
+    for (const json& t : tools) {
+        CHECK(t["annotations"] == json{{"readOnlyHint", true}, {"openWorldHint", false}});
+        json schema = schema_file(t["name"].get<std::string>() + ".input.json");
+        for (const char* meta : {"$schema", "$id", "title", "description"}) schema.erase(meta);
+        CHECK(t["inputSchema"] == schema);
+    }
+    CHECK(tools[0]["name"] == "sp_status");
+    CHECK(tools[1]["name"] == "sp_measure");
 
     // Every unit an agent could misread is spelled out. O1 saw an agent read beats as bars.
-    const std::string d = t["description"];
+    const std::string status = tools[0]["description"];
     for (const char* unit : {"decibels", "-1 is hard left", "hertz", "octaves", "log2 of the Q ratio",
                              "quarter notes per minute", "bar numbers, not beats", "fractional"})
-        CHECK(d.find(unit) != std::string::npos);
+        CHECK(status.find(unit) != std::string::npos);
+    const std::string measure = tools[1]["description"];
+    for (const char* unit : {"seconds", "LUFS", "dBTP", "decibels", "hertz", "-1 to +1", "user_prompt", "fresh: true",
+                             "masking is off"})
+        CHECK(measure.find(unit) != std::string::npos);
 }
 
 TEST_CASE("tools/call sp_status returns the registered tracks as structuredContent and the same JSON as text") {
@@ -143,7 +148,7 @@ TEST_CASE("tools/call sp_status returns the registered tracks as structuredConte
 
 TEST_CASE("tools/call refuses unlisted tools as JSON-RPC errors and bad arguments as tool errors") {
     test::HubRig rig;
-    for (const char* tool : {"sp_measure", "sp_apply", "sp_resolve", "sp_nope"})
+    for (const char* tool : {"sp_apply", "sp_resolve", "sp_nope"})
         CHECK(rig.call("tools/call", {{"name", tool}, {"arguments", json::object()}})["error"]["code"] == -32602);
     CHECK(rig.call("tools/call", {{"arguments", json::object()}})["error"]["code"] == -32602);
 

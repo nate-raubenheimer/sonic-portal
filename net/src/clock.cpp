@@ -14,6 +14,8 @@ Millis SteadyClock::now() const {
 	return Millis{std::chrono::duration_cast<std::chrono::milliseconds>(since).count()};
 }
 
+double SteadyClock::thread_cpu_ms() const { return net::thread_cpu_ms(); }
+
 double thread_cpu_ms() {
 #ifdef _WIN32
 	FILETIME created, exited, kernel, user;

@@ -1,6 +1,7 @@
 // In-memory ports and a Hub with registered tracks, for the MCP tests.
 #pragma once
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -17,6 +18,14 @@ struct NullLink : ports::TrackLink {
 };
 struct StillClock : ports::Clock {
     Millis now() const override { return Millis{1000}; }
+};
+// Every reply the hub sent, by connection.
+struct Replies : ports::McpLink {
+    std::map<std::uint64_t, ports::McpReply> by_conn;
+    void respond(ConnId c, ports::McpReply reply) override { by_conn[c.v] = std::move(reply); }
+};
+struct StoppedTransport : ports::TransportSource {
+    TransportView read() const override { return {}; }
 };
 struct FixedToken : ports::TokenFile {
     std::string token = kToken;
@@ -52,11 +61,14 @@ inline wire::TrackState track_state(std::string name) {
 
 struct HubRig {
     NullLink link;
+    Replies replies;
+    StoppedTransport transport;
     StillClock clock;
     FixedToken token;
     NoDiscovery discovery;
     Lines audit;
-    hub::Hub hub{hub_config(), link, clock, token, discovery, audit};
+    hub::Hub hub{hub_config(), link, replies, transport, clock, token, discovery, audit};
+    std::uint64_t next_conn = 1000;   // MCP connections, apart from the tracks' own
 
     // Welcomes a track on connection `conn` and, when `state` is set, sends its track_state.
     void add_track(std::uint64_t conn, const std::optional<wire::TrackState>& state) {
@@ -69,13 +81,17 @@ struct HubRig {
         if (state) hub.on_line(ConnId{conn}, wire::serialize(wire::Envelope<wire::ToHub>{Seq{2}, std::nullopt, *state}));
     }
 
-    hub::McpReply post(const std::string& body, std::optional<std::string_view> bearer = kToken,
-                       std::optional<std::string_view> version = std::nullopt) {
-        return hub.on_mcp({bearer, version, body});
+    // Each POST on a connection of its own, as the HTTP transport hands them over. Every request here is
+    // answered at once.
+    ports::McpReply post(const std::string& body, std::optional<std::string_view> bearer = kToken,
+                         std::optional<std::string_view> version = std::nullopt) {
+        const ConnId c{next_conn++};
+        hub.on_mcp(c, {bearer, version, body});
+        return replies.by_conn.at(c.v);
     }
     // POSTs a request with id 1 and returns the parsed JSON-RPC response.
     nlohmann::json call(const std::string& method, const nlohmann::json& params = nlohmann::json::object()) {
-        hub::McpReply r = post(nlohmann::json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", method}, {"params", params}}.dump());
+        ports::McpReply r = post(nlohmann::json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", method}, {"params", params}}.dump());
         return nlohmann::json::parse(r.body);
     }
 };

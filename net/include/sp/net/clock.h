@@ -7,6 +7,7 @@ namespace sp::net {
 class SteadyClock final : public ports::Clock {
 public:
 	Millis now() const override;
+	double thread_cpu_ms() const override;
 };
 
 // CPU time the calling thread has used, in milliseconds.

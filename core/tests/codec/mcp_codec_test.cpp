@@ -292,13 +292,15 @@ TEST_CASE("replies built from the hub's own types encode and read back") {
     CHECK(json::parse(encode(status))["transport"]["time_signature"] == "3/4");
 
     const MeasureResponse measure{LoopPhase::Ready, NextAction::ProposeMove, std::nullopt,
-                                  Progress::of(MeasureProgress{WindowId{1}, 500, 400, 1, 1}), view, std::nullopt, std::nullopt};
+                                  Progress::of(MeasureProgress{WindowId{1}, 500, 400, 1, 1}), view, std::nullopt, std::nullopt,
+                                  {Warning{"masking_unverified_host", "Masking is off in this DAW."}}};
     CHECK(measure.progress->fraction == 1.0);
     const json measured = json::parse(encode(measure));
     CHECK(measured["snapshot"]["snapshot_id"] == "snap_001");
     CHECK(measured["snapshot"]["window"]["seconds"] == 8.0);
     CHECK(measured["snapshot"]["window"]["start_sample"] == 768000);
     CHECK(measured["snapshot"]["tracks"][0]["metrics"]["lufs"] == -16.2);
+    CHECK(measured["warnings"][0]["code"] == "masking_unverified_host");
     const auto measure_back = parse_response<MeasureResponse>(measured.dump());
     REQUIRE(std::holds_alternative<MeasureResponse>(measure_back));
     CHECK(encode(std::get<MeasureResponse>(measure_back)) == encode(measure));

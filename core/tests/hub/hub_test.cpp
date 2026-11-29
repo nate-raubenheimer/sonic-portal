@@ -2,10 +2,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <filesystem>
+#include <initializer_list>
 #include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <nlohmann/json.hpp>
 #include "sp/hub.h"
 #include "sp/wire_codec.h"
 
@@ -44,6 +46,12 @@ struct FakeAudit : ports::AuditLog {
     std::vector<std::string> lines;
     void append(const std::string& line) override { lines.push_back(line); }
 };
+struct NoMcp : ports::McpLink {
+    void respond(ConnId, ports::McpReply) override {}
+};
+struct StoppedTransport : ports::TransportSource {
+    TransportView read() const override { return {}; }
+};
 
 SessionId session(std::uint8_t b) { SessionId s; s.u.bytes.fill(b); return s; }
 TrackUid uid(std::uint8_t b) { TrackUid u; u.u.bytes.fill(b); return u; }
@@ -74,10 +82,13 @@ struct Rig {
     FakeToken token;
     FakeDiscovery discovery;
     FakeAudit audit;
+    NoMcp mcp;
+    StoppedTransport transport;
     hub::Hub hub;
+    std::size_t audit_read = 0;
 
     explicit Rig(hub::HubConfig cfg = config())
-        : hub(std::move(cfg), link, clock, token, discovery, audit) {
+        : hub(std::move(cfg), link, mcp, transport, clock, token, discovery, audit) {
         discovery.live = {record("100-ma1", session(1), 100)};
     }
 
@@ -111,10 +122,19 @@ RejectCode reject_code(const Envelope<ToTrack>& e) {
     return std::get<Reject>(e.body).code;
 }
 
-std::vector<TrackUid> lost(hub::Hub& h) {
-    std::vector<TrackUid> out;
-    for (const Event& e : h.take_events())
-        if (auto* l = std::get_if<EvTrackLost>(&e)) out.push_back(l->track);
+// The tracks the audit log reports lost since the last call.
+std::vector<TrackId> lost(Rig& r) {
+    std::vector<TrackId> out;
+    for (; r.audit_read < r.audit.lines.size(); ++r.audit_read) {
+        const nlohmann::json line = nlohmann::json::parse(r.audit.lines[r.audit_read]);
+        if (line["ev"] == "track_lost") out.push_back(*TrackId::parse(line["track"].get<std::string>()));
+    }
+    return out;
+}
+
+std::vector<TrackId> ids(std::initializer_list<std::uint8_t> uid_bytes) {
+    std::vector<TrackId> out;
+    for (std::uint8_t b : uid_bytes) out.push_back(TrackId::from_uid(uid(b)));
     return out;
 }
 
@@ -250,7 +270,7 @@ TEST_CASE("A track that closes and reconnects within one turn is welcomed, not r
     CHECK(std::holds_alternative<Welcome>(r.link.sent[2].back().body));
     REQUIRE(r.hub.tracks().size() == 1);
     CHECK(r.hub.tracks()[0].conn == ConnId{2});
-    CHECK(lost(r.hub) == std::vector<TrackUid>{uid(1)});
+    CHECK(lost(r) == ids({1}));
 }
 
 TEST_CASE("A ping unanswered for 5 s ends the link with EvTrackLost") {
@@ -264,14 +284,14 @@ TEST_CASE("A ping unanswered for 5 s ends the link with EvTrackLost") {
         r.hub.tick();
     }
     CHECK(r.hub.tracks().size() == 1);
-    CHECK(lost(r.hub).empty());
+    CHECK(lost(r).empty());
     CHECK(r.pings_to(1).size() == 5);    // still pinged every second while silent
 
     r.clock.t = Millis{6000};
     r.hub.tick();
     CHECK(r.hub.tracks().empty());
     CHECK(r.closed(1));
-    CHECK(lost(r.hub) == std::vector<TrackUid>{uid(1)});
+    CHECK(lost(r) == ids({1}));
 }
 
 TEST_CASE("A track that answers every ping stays registered") {
@@ -284,7 +304,7 @@ TEST_CASE("A track that answers every ping stays registered") {
         r.link.sent[1].clear();
     }
     CHECK(r.hub.tracks().size() == 1);
-    CHECK(lost(r.hub).empty());
+    CHECK(lost(r).empty());
 }
 
 TEST_CASE("A closed connection loses its track at once") {
@@ -292,7 +312,7 @@ TEST_CASE("A closed connection loses its track at once") {
     REQUIRE(std::holds_alternative<Welcome>(r.say_hello(1, hello(uid(1))).body));
     r.hub.on_closed(ConnId{1});
     CHECK(r.hub.tracks().empty());
-    CHECK(lost(r.hub) == std::vector<TrackUid>{uid(1)});
+    CHECK(lost(r) == ids({1}));
 }
 
 TEST_CASE("track_state lands in the registry under the hello's uid") {
