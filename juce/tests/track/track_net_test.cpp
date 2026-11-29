@@ -31,6 +31,9 @@ struct NoInbox final : sp::AgentInbox
 	sp::wire::LayerAck layer_set (const sp::wire::LayerSet&) override { return {}; }
 	void agent_enable (bool) override {}
 	void hub_link (bool, sp::Millis) override {}
+	void window_arm (const sp::WindowSpec&) override {}
+	void window_cancel (sp::WindowId) override {}
+	std::vector<sp::WindowReport> window_reports() override { return {}; }
 };
 
 // Polls the status for up to 3 s until it shows `want` with a reason.

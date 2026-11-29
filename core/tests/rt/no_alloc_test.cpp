@@ -45,7 +45,7 @@ TEST_CASE("Audio-thread operations allocate nothing") {
 		for (int i = 0; i < 1000; ++i) {
 			params.publish(sp::rt::RtParams{});
 			(void)params.acquire();
-			epoch.store({1, 0, 64});
+			epoch.store({.epoch = 1, .length_samples = 64});
 			(void)epoch.try_load();
 			transport.store(sp::rt::Transport{});
 			(void)transport.try_load();

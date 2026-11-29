@@ -144,11 +144,11 @@ TEST_CASE("The sp_status replies tests.cmake validates with ajv") {
     for (std::uint64_t c = 1; c <= 4; ++c) rig.add_track(c, test::track_state("Track " + std::to_string(c)));
     rig.add_track(5, std::nullopt);
     nlohmann::json r = rig.call("tools/call", {{"name", "sp_status"}, {"arguments", nlohmann::json::object()}});
-    write_out("sp_status.idle.json", r["result"]["structuredContent"].dump());
+    write_out("tools.sp_status.output+idle.json", r["result"]["structuredContent"].dump());
 
     wire::TrackState lead = test::track_state("Lead");
     lead.agent.committed.level = DbDelta{-2.0};
     lead.agent.committed.pan = PanDelta{0.3};
-    write_out("sp_status.looping.json",
+    write_out("tools.sp_status.output+looping.json",
               mcp::encode(hub::status_of(test::hub_config(), entries({lead}), looping(playing_loop(3, 12, 120, 4, 4)))));
 }

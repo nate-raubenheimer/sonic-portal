@@ -29,7 +29,6 @@ struct Source {
 		meta.num_samples = first + count;
 		meta.epoch = 9;
 		meta.epoch_start_offset = first;
-		meta.playing = true;
 		return meta;
 	}
 	bool push(sp::rt::SampleRing& ring, std::uint64_t seq, std::uint32_t first = 0) {
@@ -46,7 +45,7 @@ struct Sink {
 		const auto count = ring.pop(meta, left, right);
 		if (!count) return std::nullopt;
 		if (*count != block_size(seq)) return false;
-		if (meta.timeline_start != static_cast<std::int64_t>(seq) || meta.epoch != 9 || !meta.playing) return false;
+		if (meta.timeline_start != static_cast<std::int64_t>(seq) || meta.epoch != 9) return false;
 		for (std::uint32_t i = 0; i < *count; ++i)
 			if (left[i] != sample(seq, i) || right[i] != -sample(seq, i)) return false;
 		return true;

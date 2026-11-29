@@ -172,7 +172,7 @@ TEST_CASE("sp_measure arms one window on every track at the same start and answe
     CHECK(got["snapshot"]["tracks"][0]["metrics"]["lufs"] == -14.0);
     CHECK(got["snapshot"]["tracks"][1]["metrics"]["lufs"] == -18.5);
     CHECK(r.audit.last()["reply_after_snapshot_ms"] == 0);
-    write_out("sp_measure.ready.json", got);
+    write_out("tools.sp_measure.output+ready.json", got);
 
     const ConnId again = r.measure();
     CHECK(r.reply(again)["snapshot"]["snapshot_id"] == "snap_001");   // the held baseline, at once
@@ -198,7 +198,7 @@ TEST_CASE("A missing reporter keeps the window open until the call's deadline, a
     CHECK(waited["progress"]["tracks_expected"] == 3);
     CHECK(waited["progress"]["fraction"].get<double>() > 0.0);
     CHECK_FALSE(waited.contains("snapshot"));
-    write_out("sp_measure.measuring.json", waited);
+    write_out("tools.sp_measure.output+measuring.json", waited);
 
     r.advance_to(60'000);
     CHECK(r.link.of<wire::WindowCancel>(2).empty());   // still open, long after the call gave up
@@ -222,7 +222,7 @@ TEST_CASE("A window_abort after the host stops returns to WaitingForPlayback and
     CHECK(got["user_prompt"] == "Set a loop on the section to balance and press play.");
     CHECK(r.link.of<wire::WindowArm>(1).size() == 1);   // no window for a stopped host
     CHECK(r.link.of<wire::WindowCancel>(1).size() == 1);
-    write_out("sp_measure.waiting.json", got);
+    write_out("tools.sp_measure.output+waiting.json", got);
 
     // Play again: the loop arms a fresh window by itself, and the next call parks on it.
     r.transport.view = playing();

@@ -34,6 +34,10 @@ bool Analyzer::settled() const noexcept {
     return pushed_ >= frame && pushed_ - frame >= window_;
 }
 
+std::size_t Analyzer::settle_samples(double sample_rate) {
+    return analyzer_detail::fft_points(sample_rate, analyzer_detail::kBandPointsAt48k);
+}
+
 Metrics Analyzer::metrics() const {
     Metrics m;
     m.lufs = loudness_.integrated_lufs();
