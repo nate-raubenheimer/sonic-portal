@@ -1,9 +1,8 @@
 """SP Track learns its track's name, colour and role from REAPER, and reads the loop while playing.
 
-The manual kit's session (docs/spikes/manual-host-tests.md): 128 bpm, four named tracks with SP Track,
-a loop from ppq 3 to 12, and a rename mid-play. One more SP Track sits on the master. The kit's
-projects are 4/4, so the loop starts mid-bar, which is the case O1 found in Bitwig: loop points need
-not fall on a bar line.
+The manual kit's session (docs/spikes/manual-host-tests.md): 128 bpm in 3/4, four named tracks with
+SP Track, a loop over bars 2 to 5 (ppq 3 to 12), and a rename mid-play. One more SP Track sits on the
+master.
 
 REAPER 7.86 sends a CLAP plugin the new name at once. It sends VST3 and AU plugins the new channel
 context only when an FX chain changes, which is also what the spike #3 logs show. So after the rename
@@ -12,7 +11,7 @@ the driver inserts a JSFX on another track, and the rename deadline for VST3 and
 Pass means every track's name reached its instance, the rename reached the plugin within 1 s of
 REAPER sending it, VST3 and CLAP gave every track a colour, the master instance knew it was the master
 (VST3 namespace MASTER, CLAP IS_FOR_MASTER, AU from the name REAPER gives it), and every instance read
-the loop as ppq 3 to 12 while playing and as unknown once stopped.
+the loop as ppq 3 to 12 in 3/4 at 128 bpm while playing, and as unknown once stopped.
 """
 from __future__ import annotations
 
@@ -27,6 +26,7 @@ PREFIX = {"vst3": "VST3:", "au": "AU:", "clap": "CLAP:"}
 TRACKS = [("Lead Vocal", (255, 0, 0)), ("Rhythm Guitar", (0, 160, 0)), ("Bass", (0, 0, 255)), ("Drums Bus", (200, 200, 0))]
 RENAMED = "Lead Vox (renamed)"
 BPM = 128.0
+BEATS = 3  # 3/4
 LOOP_PPQ = (3.0, 12.0)
 # Wall-clock ms just before the driver renames, and just before it changes an FX chain.
 MARKS = {"rename": "rename-mark.json", "nudge": "nudge-mark.json"}
@@ -114,12 +114,12 @@ def loop_while_playing(run, fmt: str) -> Check:
         heads = events(evs, "playhead")
         playing = [e for e in heads if e.get("playing") and e.get("loop_known")]
         ok = any(abs(e["loop_start_ppq"] - LOOP_PPQ[0]) < 1e-3 and abs(e["loop_end_ppq"] - LOOP_PPQ[1]) < 1e-3
-                 and abs(e.get("bpm", 0) - BPM) < 1e-6 for e in playing)
+                 and abs(e.get("bpm", 0) - BPM) < 1e-6 and e.get("time_sig") == f"{BEATS}/4" for e in playing)
         stopped = heads and not heads[-1].get("playing") and not heads[-1].get("loop_known")
         if not (ok and stopped):
-            bad.append(f"{key}: playing {[(e.get('loop_start_ppq'), e.get('loop_end_ppq')) for e in playing][:2]}, "
+            bad.append(f"{key}: playing {[(e.get('loop_start_ppq'), e.get('loop_end_ppq'), e.get('time_sig')) for e in playing][:2]}, "
                        f"last {heads[-1] if heads else None}")
-    return Check(f"loop read as ppq {LOOP_PPQ[0]:g} to {LOOP_PPQ[1]:g} while playing, unknown when stopped",
+    return Check(f"loop read as ppq {LOOP_PPQ[0]:g} to {LOOP_PPQ[1]:g} in {BEATS}/4 while playing, unknown when stopped",
                  bool(insts) and not bad, "; ".join(bad) if bad else f"{len(insts)} instances")
 
 
@@ -155,4 +155,4 @@ def scenario(fmt: str = "vst3") -> Scenario:
         {"act": "handshake", "name": "stopped", "after": 1},  # lets the playhead log see the stop
     ]
     return Scenario([Track(name, fx=[fx], rgb=rgb) for name, rgb in TRACKS], master_fx=[fx], steps=steps, checks=checks,
-                    hooks={"rename": marker("rename"), "nudge": marker("nudge"), "stopped": stopped}, bpm=BPM)
+                    hooks={"rename": marker("rename"), "nudge": marker("nudge"), "stopped": stopped}, bpm=BPM, beats=BEATS)
