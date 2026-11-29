@@ -7,4 +7,4 @@ set_tests_properties(hub PROPERTIES FIXTURES_SETUP hub_out)
 
 add_test(NAME hub.schema COMMAND ${SP_BASH} ${schemas_dir}/validate.sh
 	${hub_out}/tools.sp_status.output+idle.json ${hub_out}/tools.sp_status.output+looping.json)
-set_tests_properties(hub.schema PROPERTIES FIXTURES_REQUIRED hub_out)
+set_tests_properties(hub.schema PROPERTIES FIXTURES_REQUIRED hub_out RESOURCE_LOCK npx)
