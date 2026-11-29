@@ -11,10 +11,10 @@ namespace sp::net {
 // The hub thread wakes at least this often. It is the cadence at which the hub will read the transport.
 inline constexpr Millis kHubTurn{50};
 
-class HubServer final : private Handler, private ports::TrackLink {
+class HubServer final : private Handler, private ports::TrackLink, private ports::McpLink {
 public:
-	HubServer(Listener listener, hub::HubConfig config, const ports::Clock& clock, ports::TokenFile& token,
-	          ports::DiscoveryStore& discovery, ports::AuditLog& audit);
+	HubServer(Listener listener, hub::HubConfig config, const ports::TransportSource& transport, const ports::Clock& clock,
+	          ports::TokenFile& token, ports::DiscoveryStore& discovery, ports::AuditLog& audit);
 
 	int port() const noexcept { return port_; }
 	const hub::Hub& hub() const noexcept { return hub_; }
@@ -34,6 +34,7 @@ private:
 	void on_closed(PollLoop& loop, ConnId c, CloseReason why) override;
 	void send(ConnId to, const wire::Envelope<wire::ToTrack>& msg) override;
 	void close(ConnId c) override;
+	void respond(ConnId c, ports::McpReply reply) override;
 
 	const ports::Clock& clock_;
 	ports::AuditLog& audit_;

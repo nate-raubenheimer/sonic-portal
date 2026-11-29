@@ -46,6 +46,13 @@
     },
     "verification": {
       "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/VerifyReport"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Warning"
+      },
+      "description": "Anything that limits what the reply can be trusted for, such as masking_unverified_host beside a snapshot."
     }
   },
   "required": [

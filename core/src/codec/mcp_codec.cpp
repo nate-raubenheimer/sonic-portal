@@ -245,6 +245,9 @@ Budget budget(const json& o) {
 }
 json budget_json(const Budget& b) { return {{"iterations_used", b.iterations_used}, {"iteration_cap", b.iteration_cap}}; }
 
+Warning warning(const json& w) { return {string(w, "code"), string(w, "message")}; }
+json warning_json(const Warning& w) { return {{"code", w.code}, {"message", w.message}}; }
+
 // phase, next_action and user_prompt are on every response.
 struct Common { LoopPhase phase; NextAction next; std::optional<std::string> prompt; };
 Common common(const json& o) {
@@ -441,7 +444,7 @@ StatusResponse read_status_response(const json& j) {
                            boolean(t, "connected"), boolean(t, "agent_enabled"), user_params(object(t, "user")),
                            agent_layer(object(t, "agent")), user_params(object(t, "effective")), reach(object(t, "reach"))};
     });
-    r.warnings = items(j, "warnings", [](const json& w) { return Warning{string(w, "code"), string(w, "message")}; });
+    r.warnings = items(j, "warnings", warning);
     r.baseline_snapshot = optional_field<SnapshotId>(j, "baseline_snapshot_id", snapshot_id);
     if (j.contains("trial")) r.trial = trial_status(j, "trial");
     return r;
@@ -465,7 +468,7 @@ json write(const StatusResponse& r) {
                             {"agent", agent_layer_json(t.agent)}, {"effective", user_params_json(t.effective)},
                             {"reach", reach_json(t.reach)}};
             })},
-           {"warnings", array_json(r.warnings, [](const Warning& w) { return json{{"code", w.code}, {"message", w.message}}; })}};
+           {"warnings", array_json(r.warnings, warning_json)}};
     write_common(j, r.phase, r.next_action, r.user_prompt);
     if (r.baseline_snapshot) j["baseline_snapshot_id"] = str(*r.baseline_snapshot);
     if (r.trial) j["trial"] = trial_status_json(*r.trial);
@@ -476,7 +479,7 @@ json write(const StatusResponse& r) {
 
 MeasureResponse read_measure_response(const json& j) {
     const Common c = common(j);
-    MeasureResponse r{c.phase, c.next, c.prompt, {}, {}, {}, {}};
+    MeasureResponse r{c.phase, c.next, c.prompt, {}, {}, {}, {}, {}};
     if (j.contains("progress")) {
         const json& p = object(j, "progress");
         r.progress = Progress{number(p, "fraction", 0, 1), integer<std::int32_t>(p, "tracks_reported", 0),
@@ -485,6 +488,7 @@ MeasureResponse read_measure_response(const json& j) {
     if (j.contains("snapshot")) r.snapshot = snapshot(j, "snapshot");
     if (j.contains("trial")) r.trial = trial_status(j, "trial");
     if (j.contains("verification")) r.verification = verify_report(j, "verification");
+    if (j.contains("warnings")) r.warnings = items(j, "warnings", warning);
     return r;
 }
 
@@ -497,6 +501,7 @@ json write(const MeasureResponse& r) {
     if (r.snapshot) j["snapshot"] = snapshot_json(*r.snapshot);
     if (r.trial) j["trial"] = trial_status_json(*r.trial);
     if (r.verification) j["verification"] = verify_report_json(*r.verification);
+    if (!r.warnings.empty()) j["warnings"] = array_json(r.warnings, warning_json);
     return j;
 }
 
