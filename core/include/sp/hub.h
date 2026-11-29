@@ -77,6 +77,7 @@ private:
     struct PendingHello { ConnId conn; Seq id; wire::Hello hello; };
 
     void answer(const PendingHello& p);
+    bool token_matches(std::string_view presented);   // against the token file, read on every call
     bool binds_here(const wire::Hello& h);
     void send(ConnId c, wire::ToTrack msg, std::optional<Seq> re = std::nullopt);
     void refuse(ConnId c, wire::RejectCode code, std::string message, std::optional<Seq> re = std::nullopt);

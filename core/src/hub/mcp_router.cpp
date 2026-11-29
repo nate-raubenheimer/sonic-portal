@@ -2,7 +2,6 @@
 // then speaks 2026-07-28 with no initialize. Older clients send initialize and get their version echoed.
 #include <algorithm>
 #include <array>
-#include <exception>
 #include <optional>
 #include <string>
 #include <variant>
@@ -27,14 +26,6 @@ std::optional<std::string> string_at(const json& o, const char* key) {
     const auto it = o.find(key);
     if (it == o.end() || !it->is_string()) return std::nullopt;
     return it->get<std::string>();
-}
-
-// Looks at every byte whatever the first difference, so the time taken does not leak the token.
-bool same_token(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    unsigned char diff = 0;
-    for (std::size_t i = 0; i < a.size(); ++i) diff |= static_cast<unsigned char>(a[i] ^ b[i]);
-    return diff == 0;
 }
 
 // `result` is JSON text already, so a tool result is not parsed again to be wrapped.
@@ -80,13 +71,7 @@ McpReply Hub::on_mcp(const McpRequest& r) {
         return finish({200, error(id, code, message)});
     };
 
-    std::string token;
-    try {
-        token = token_.read_or_create();
-    } catch (const std::exception& e) {
-        audit["token_unreadable"] = e.what();
-    }
-    if (token.empty() || !r.bearer || !same_token(*r.bearer, token)) return finish({401, {}});
+    if (!r.bearer || !token_matches(*r.bearer)) return finish({401, {}});
     if (r.protocol_version && !supported(*r.protocol_version)) return finish({400, {}});
 
     const json msg = json::parse(r.body, nullptr, false);
@@ -94,7 +79,9 @@ McpReply Hub::on_mcp(const McpRequest& r) {
     if (!msg.is_object()) return fail(nullptr, InvalidRequest, "Send one JSON-RPC message per request.");
     const std::optional<std::string> method = string_at(msg, "method");
     if (method) audit["method"] = *method;
-    if (!msg.contains("id")) return finish({202, {}});   // a notification, or a response to a request this server never sends
+    // A notification, or a response to a request (this server sends none). Neither gets a reply.
+    if (!msg.contains("id") || (!msg.contains("method") && (msg.contains("result") || msg.contains("error"))))
+        return finish({202, {}});
     const json& id = msg["id"];
     if (!(id.is_string() || id.is_number_integer()) || string_at(msg, "jsonrpc") != "2.0" || !method)
         return fail(nullptr, InvalidRequest, "Expected jsonrpc \"2.0\", a string or integer id and a string method.");

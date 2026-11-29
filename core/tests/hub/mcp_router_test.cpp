@@ -81,7 +81,8 @@ TEST_CASE("A notification or a client's response is a 202 with no body") {
     CHECK(r.status == 202);
     CHECK(r.body.empty());
     CHECK(rig.audit.last()["method"] == "notifications/initialized");
-    CHECK(rig.post(R"({"jsonrpc":"2.0","result":{}})").status == 202);
+    CHECK(rig.post(R"({"jsonrpc":"2.0","id":7,"result":{}})").status == 202);
+    CHECK(rig.post(R"({"jsonrpc":"2.0","id":8,"error":{"code":-1,"message":"no"}})").status == 202);
 }
 
 TEST_CASE("Malformed messages get the JSON-RPC error codes") {

@@ -68,7 +68,8 @@
           "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
         },
         "pan": {
-          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
+          "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit",
+          "description": "Pan limits on the -1 to +1 scale, where -1 is hard left."
         },
         "width_db": {
           "$ref": "https://sonic-portal.dev/schemas/defs.json#/$defs/Limit"
