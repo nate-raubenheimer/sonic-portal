@@ -55,6 +55,7 @@ class Scenario:
     checks: Callable[[Run], list[Check]] = lambda run: []
     hooks: dict[str, Callable[[Run], list[Check]]] = field(default_factory=dict)  # handshake name -> checks
     bpm: float = 120.0
+    beats: int = 4  # beats per bar, in quarter notes: 3 for 3/4
     timeout: float = 120.0  # seconds REAPER may run before the kit kills it
 
 

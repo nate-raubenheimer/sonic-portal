@@ -9,6 +9,7 @@ namespace
 {
 // Host automation and edits ramp over 20 ms (architecture section 3).
 constexpr double automationRampSeconds = 0.020;
+constexpr int playheadLogHz = 10;
 } // namespace
 
 TrackProcessor::TrackProcessor()
@@ -16,6 +17,12 @@ TrackProcessor::TrackProcessor()
 						  .withInput ("Input", juce::AudioChannelSet::stereo())
 						  .withOutput ("Output", juce::AudioChannelSet::stereo()))
 {
+	startTimerHz (playheadLogHz);
+}
+
+TrackProcessor::~TrackProcessor()
+{
+	stopTimer();
 }
 
 // Stereo, mono to stereo, or mono. The strip pans a mono input with constant power when the output is
@@ -54,6 +61,9 @@ sp::rt::RtParams TrackProcessor::targets() noexcept
 void TrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) SP_NONBLOCKING
 {
 	log.noteBlock (buffer.getNumSamples());
+	if (auto* head = getPlayHead())
+		if (const auto position = head->getPosition())
+			playhead.store (sp::readPlayhead (*position));
 	const auto blockTargets = targets();
 	auto* left = buffer.getWritePointer (0);
 	const auto n = static_cast<std::uint32_t> (buffer.getNumSamples());
@@ -72,13 +82,72 @@ void TrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
 void TrackProcessor::getStateInformation (juce::MemoryBlock& data)
 {
+	auto state = params.save();
+	{
+		const std::scoped_lock lock (infoLock);
+		sp::saveUserInfo (info.user, state);
+	}
 	juce::MemoryOutputStream stream (data, false);
-	params.save().writeToStream (stream);
+	state.writeToStream (stream);
 }
 
 void TrackProcessor::setStateInformation (const void* data, int size)
 {
-	params.load (juce::ValueTree::readFromData (data, static_cast<std::size_t> (size)));
+	const auto state = juce::ValueTree::readFromData (data, static_cast<std::size_t> (size));
+	params.load (state);
+	// Only a state SP Track wrote replaces the user info, the same check params.load makes.
+	if (state.hasType (params.save().getType()))
+		setUserInfo (sp::loadUserInfo (state));
+}
+
+void TrackProcessor::updateTrackProperties (const TrackProperties& properties)
+{
+	report (sp::fromTrackProperties (properties));
+}
+
+void TrackProcessor::trackInfoReceived (const clap_track_info& clapInfo) noexcept
+{
+	report (sp::fromClapTrackInfo (clapInfo));
+}
+
+sp::TrackInfo TrackProcessor::trackInfo() const
+{
+	const std::scoped_lock lock (infoLock);
+	return info.effective();
+}
+
+// Logs the raw delivery, then the effective info when it changed. Logging happens outside the lock.
+void TrackProcessor::report (const sp::HostReport& delivery)
+{
+	auto raw = juce::DynamicObject::Ptr (new juce::DynamicObject());
+	raw->getProperties() = delivery.raw;
+	log.write (delivery.via, raw);
+	std::unique_lock lock (infoLock);
+	if (! info.merge (delivery.fields))
+		return;
+	const auto now = sp::describe (info);
+	lock.unlock();
+	log.write ("track_info", now);
+}
+
+void TrackProcessor::setUserInfo (const sp::UserInfo& user)
+{
+	std::unique_lock lock (infoLock);
+	if (info.user == user)
+		return;
+	info.user = user;
+	const auto now = sp::describe (info);
+	lock.unlock();
+	log.write ("track_info", now);
+}
+
+void TrackProcessor::timerCallback()
+{
+	const auto now = playhead.try_load();
+	if (! now || *now == loggedPlayhead)
+		return;
+	loggedPlayhead = *now;
+	log.write ("playhead", sp::describe (*now));
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
