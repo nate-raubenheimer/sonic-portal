@@ -35,7 +35,8 @@ std::optional<int64> readInt (Vst::IAttributeList& list, Vst::IAttributeList::At
 
 HostReport read (Vst::IAttributeList& list)
 {
-	HostReport report { .via = "vst3_channel_context" };
+	HostReport report;
+	report.via = "vst3_channel_context";
 	auto& raw = report.raw;
 	if (const auto name = readString (list, Context::kChannelNameKey))
 	{
