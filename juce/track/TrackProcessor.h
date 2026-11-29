@@ -18,9 +18,11 @@
 #include <vector>
 
 // SP Track: a channel strip (level, pan, M/S width, 5-band EQ) whose host parameters are the user
-// layer. No editor yet: hosts show their generic one. It also learns its track's name, colour, index
-// and role from the host, logs the playhead, and reports itself to the hub from its net thread.
+// layer, plus the agent layer the hub sets, which it saves with the project. No editor yet: hosts show
+// their generic one. It also learns its track's name, colour, index and role from the host, logs the
+// playhead, and reports itself to the hub from its net thread.
 class TrackProcessor final : public juce::AudioProcessor,
+							 public sp::AgentInbox,
 							 public clap_juce_extensions::clap_properties,
 							 public clap_juce_extensions::clap_juce_audio_processor_capabilities,
 							 private juce::Timer
@@ -63,11 +65,18 @@ public:
 	// The link to the hub, for the track window. Thread safe.
 	sp::net::LinkStatus linkStatus() const { return net.status(); }
 
+	// The hub's commands, from the net thread. Each writes an event log line. None touches a host
+	// parameter, so none makes a host undo step.
+	sp::wire::LayerAck layer_set (const sp::wire::LayerSet&) override;
+	void agent_enable (bool enabled) override;
+	void hub_link (bool registered, sp::Millis now) override;
+
 private:
 	void report (const sp::HostReport&);
 	void timerCallback() override; // logs the playhead when it changes
 	// This block's strip targets: effective (user, agent layer), with pan held at centre on a mono output.
-	sp::rt::RtParams targets() noexcept;
+	// They ramp over the hub's ramp on the block an agent move arrives, and over 20 ms otherwise.
+	sp::rt::RtParams targets (const sp::UserParams&) noexcept;
 	// What track_state reports. Runs on the net thread.
 	sp::wire::TrackState netState();
 
@@ -76,6 +85,10 @@ private:
 	sp::TrackController controller;
 	sp::StripProcessor strip;
 	std::uint32_t automationRamp = 960; // 20 ms, set in prepareToPlay
+	double currentRate = 48000.0;		// set in prepareToPlay
+	std::uint32_t agentSeq = 0;			// audio thread: the last agent move it started
+	sp::UserRev userRev;				// audio thread
+	std::atomic<std::uint32_t> userRevNow; // userRev.rev() for the net thread
 	bool monoOutput = false;
 	std::vector<float> monoScratch; // the strip's discarded right channel on a mono output
 
@@ -92,9 +105,6 @@ private:
 	// Net thread only: when the block count last moved, to tell when the host stopped calling processBlock.
 	std::uint64_t netBlocks = 0;
 	juce::uint32 netBlocksMovedMs = 0;
-	// P31 saves the uid in plugin state and bumps user_rev on a user edit. Until then both are per instance.
-	sp::TrackUid uid;
-	std::uint32_t userRev = 0;
 	// Last, so the net thread stops before anything it reads is destroyed.
 	sp::TrackNet net;
 

@@ -9,12 +9,17 @@ listening, accepted and closed. It withdraws its record and exits on SIGTERM or 
 process that started it exits. SIGKILL leaves the record, which discovery drops once the pid is dead.
 
 usage:
-  wirehub.py [--dir <discovery dir>] [--token <hex>] [--session <uuid>] [--label <label>]
+  wirehub.py [--dir <discovery dir>] [--token <hex>] [--session <uuid>] [--label <label>] [--stdin]
 
 --dir defaults to ~/Library/Caches/SonicPortal, where SP Track looks. Without --token it uses the
 token file in --dir, creating it the way SP Track does if it is missing. --token with any other value
 makes every hello fail with bad_token. --session defaults to a fresh uuid; pass the same one to a
 restarted hub so tracks bound to the first one bind to it again.
+
+--stdin scripts the hub's commands. Each line on stdin is one message without its envelope, such as
+{"t": "layer_set", "trial": 1, "op": "trial", "layer": {...}, "ramp_ms": 50, "layer_rev": 1}, and goes
+to every welcomed track with the next id. The out line logs that id, so a reader can match the
+answer's re to it.
 """
 from __future__ import annotations
 
@@ -89,6 +94,10 @@ class Hub:
         self.port = self.listener.getsockname()[1]
         self.sel.register(self.listener, selectors.EVENT_READ, None)
         self.record = os.path.join(self.dir, "hubs", self.instance + ".json")
+        self.commands = b""
+        if args.stdin:
+            os.set_blocking(0, False)
+            self.sel.register(0, selectors.EVENT_READ, "stdin")
 
     @staticmethod
     def bind() -> socket.socket:
@@ -198,6 +207,25 @@ class Hub:
         elif t == "ping":
             self.send(c, "pong", n=msg["n"])
 
+    def read_commands(self) -> None:
+        try:
+            data = os.read(0, 65536)
+        except BlockingIOError:
+            return
+        if not data:
+            self.sel.unregister(0)
+            return
+        self.commands += data
+        while b"\n" in self.commands:
+            line, self.commands = self.commands.split(b"\n", 1)
+            if not line.strip():
+                continue
+            body = json.loads(line)
+            t = body.pop("t")
+            for c in list(self.conns.values()):
+                if c.welcomed:
+                    self.send(c, t, **body)
+
     def ping_all(self) -> None:
         self.ping_n += 1
         for c in list(self.conns.values()):
@@ -215,6 +243,8 @@ class Hub:
             for key, _ in self.sel.select(timeout=max(0.0, min(0.2, next_ping - time.monotonic()))):
                 if key.data is None:
                     self.accept()
+                elif key.data == "stdin":
+                    self.read_commands()
                 else:
                     self.read(key.data)
             if time.monotonic() >= next_ping:
@@ -230,6 +260,7 @@ def main() -> int:
     ap.add_argument("--token")
     ap.add_argument("--session")
     ap.add_argument("--label", default="wirehub")
+    ap.add_argument("--stdin", action="store_true", help="send each JSON line on stdin to every welcomed track")
     args = ap.parse_args()
     stopping = []
     signal.signal(signal.SIGTERM, lambda *_: stopping.append(1))

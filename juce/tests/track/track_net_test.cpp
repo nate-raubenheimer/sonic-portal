@@ -26,6 +26,13 @@ struct TempDir
 	~TempDir() { fs::remove_all (path); }
 };
 
+struct NoInbox final : sp::AgentInbox
+{
+	sp::wire::LayerAck layer_set (const sp::wire::LayerSet&) override { return {}; }
+	void agent_enable (bool) override {}
+	void hub_link (bool, sp::Millis) override {}
+};
+
 // Polls the status for up to 3 s until it shows `want` with a reason.
 bool reaches (const sp::TrackNet& net, sp::net::LinkPhase want)
 {
@@ -49,7 +56,8 @@ TEST_CASE ("a corrupt token file shows as the link status and the track keeps ru
 	std::ofstream (dir.path / "token") << "not a token\n";
 
 	std::atomic<int> reads { 0 };
-	sp::TrackNet net (log, *processor, sp::TrackUid {}, [&] {
+	NoInbox inbox;
+	sp::TrackNet net (log, *processor, inbox, [&] {
 		++reads;
 		return sp::wire::TrackState {};
 	},
@@ -67,9 +75,33 @@ TEST_CASE ("with a good token and no hub, the track searches", "[track_net]")
 	const std::unique_ptr<juce::AudioProcessor> processor (createPluginFilter());
 	sp::EventLog log ("test", *processor);
 	TempDir dir;
-	sp::TrackNet net (log, *processor, sp::TrackUid {}, [] { return sp::wire::TrackState {}; },
+	NoInbox inbox;
+	sp::TrackNet net (log, *processor, inbox, [] { return sp::wire::TrackState {}; },
 					  sp::TrackNet::Files { dir.path / "discovery", dir.path / "token" });
 	REQUIRE (reaches (net, sp::net::LinkPhase::Searching));
 	CHECK (net.status().detail == "No project is open.");
 	CHECK (fs::exists (dir.path / "token")); // the first attempt created it
+}
+
+TEST_CASE ("each track mints its own uid, and a loaded identity replaces it", "[track_net]")
+{
+	const std::unique_ptr<juce::AudioProcessor> processor (createPluginFilter());
+	sp::EventLog log ("test", *processor);
+	TempDir dir;
+	NoInbox inbox;
+	const sp::TrackNet::Files files { dir.path / "discovery", dir.path / "token" };
+	sp::TrackNet one (log, *processor, inbox, [] { return sp::wire::TrackState {}; }, files);
+	sp::TrackNet two (log, *processor, inbox, [] { return sp::wire::TrackState {}; }, files);
+	CHECK (one.identity().uid != two.identity().uid);
+	CHECK (one.identity().uid != sp::TrackUid {});
+	CHECK (! one.identity().boundSession);
+
+	sp::TrackNet::Identity loaded;
+	loaded.uid.u.bytes.fill (0x42);
+	loaded.boundSession = sp::SessionId {};
+	loaded.boundSession->u.bytes.fill (0x17);
+	one.setIdentity (loaded);
+	CHECK (one.identity() == loaded);
+	std::this_thread::sleep_for (std::chrono::milliseconds (600)); // the net thread applies it between turns
+	CHECK (one.identity() == loaded);
 }

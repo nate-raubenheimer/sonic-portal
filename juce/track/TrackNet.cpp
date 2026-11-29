@@ -46,6 +46,15 @@ net::TrackClientConfig configFor (const juce::AudioProcessor& processor, TrackUi
 	return config;
 }
 
+TrackUid mintUid()
+{
+	std::random_device random;
+	TrackUid uid;
+	for (auto& byte : uid.u.bytes)
+		byte = static_cast<std::uint8_t> (random());
+	return uid;
+}
+
 juce::DynamicObject::Ptr fields (std::initializer_list<std::pair<const char*, juce::var>> values)
 {
 	auto out = juce::DynamicObject::Ptr (new juce::DynamicObject());
@@ -61,15 +70,15 @@ TrackNet::Files TrackNet::Files::user()
 	return { net::user_discovery_dir(), net::user_token_path() };
 }
 
-TrackNet::TrackNet (EventLog& eventLog, const juce::AudioProcessor& processor, TrackUid uid, ReadState readState, std::optional<Files> files)
-	: log (eventLog), read (std::move (readState))
+TrackNet::TrackNet (EventLog& eventLog, const juce::AudioProcessor& processor, AgentInbox& inbox, ReadState readState, std::optional<Files> files)
+	: log (eventLog), read (std::move (readState)), current { mintUid(), std::nullopt }
 {
 	try
 	{
 		const auto where = files ? *files : Files::user();
 		discovery = std::make_unique<net::FileDiscoveryStore> (where.discovery);
 		token = std::make_unique<net::FileToken> (where.token);
-		client = std::make_unique<net::TrackClient> (configFor (processor, uid), clock, *discovery, *token, sink);
+		client = std::make_unique<net::TrackClient> (configFor (processor, current.uid), clock, *discovery, *token, inbox, sink);
 	}
 	catch (const std::exception& e)
 	{
@@ -102,6 +111,35 @@ void TrackNet::show (const net::LinkStatus& now)
 	shown = now;
 }
 
+void TrackNet::setIdentity (const Identity& identity)
+{
+	{
+		const std::scoped_lock lock (identityLock);
+		current = identity;
+		identityPending = true;
+	}
+	if (client != nullptr)
+		client->wake();
+}
+
+TrackNet::Identity TrackNet::identity() const
+{
+	const std::scoped_lock lock (identityLock);
+	return current;
+}
+
+// A pending identity goes to the client. Otherwise the client's binding, which a welcome may have
+// set, becomes the one a save reads.
+void TrackNet::syncIdentity()
+{
+	const std::scoped_lock lock (identityLock);
+	if (identityPending)
+		client->set_identity (current.uid, current.boundSession);
+	else
+		current.boundSession = client->bound_session();
+	identityPending = false;
+}
+
 void TrackNet::run()
 {
 	auto windowStart = clock.now();
@@ -110,8 +148,10 @@ void TrackNet::run()
 	{
 		try
 		{
+			syncIdentity();
 			client->set_state (read());
 			client->turn (statePoll);
+			syncIdentity();
 			show (client->status());
 		}
 		catch (const std::exception& e)

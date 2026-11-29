@@ -53,8 +53,8 @@ const char* to_string(LinkPhase p) noexcept {
 }
 
 TrackClient::TrackClient(TrackClientConfig config, const ports::Clock& clock, ports::DiscoveryStore& discovery,
-                         ports::TokenFile& token, ports::AuditLog& log)
-    : config_(std::move(config)), clock_(clock), discovery_(discovery), token_(token), log_(log), loop_(*this),
+                         ports::TokenFile& token, AgentInbox& inbox, ports::AuditLog& log)
+    : config_(std::move(config)), clock_(clock), discovery_(discovery), token_(token), inbox_(inbox), log_(log), loop_(*this),
       link_(Idle{clock.now()}), jitter_(static_cast<std::minstd_rand::result_type>(config_.seed)) {
 	side_.pid = config_.hello.pid;
 	side_.parent_pid = config_.hello.parent_pid;
@@ -68,10 +68,24 @@ void TrackClient::set_state(const wire::TrackState& state) {
 	send_state();
 }
 
+void TrackClient::set_identity(TrackUid uid, std::optional<SessionId> bound_session) {
+	if (uid == config_.hello.uid && bound_session == side_.bound_session) return;
+	config_.hello.uid = uid;
+	side_.bound_session = bound_session;
+	side_.duplicate = false;
+	if (std::holds_alternative<Idle>(link_)) return;
+	if (auto c = conn()) loop_.close(*c);
+	failures_ = 0;
+	link_ = Idle{clock_.now()};
+	show({LinkPhase::Searching, "The track loaded a project.", std::nullopt, std::nullopt, 0});
+}
+
 void TrackClient::turn(Millis max_wait) {
 	const std::int64_t wait = std::clamp<std::int64_t>(next_due().v - clock_.now().v, 0, max_wait.v);
 	loop_.run_once(Millis{wait});
-	tick(clock_.now());
+	const Millis now = clock_.now();
+	tick(now);
+	inbox_.hub_link(status_.phase == LinkPhase::Registered, now);
 }
 
 void TrackClient::tick(Millis now) {
@@ -140,6 +154,10 @@ void TrackClient::attempt(Millis now) {
 void TrackClient::connect(Millis now, int port, bool scanning) {
 	wire::Hello hello = config_.hello;
 	hello.resume.bound_session = side_.bound_session;
+	if (state_) {
+		hello.resume.layer_rev = state_->layer_rev;
+		if (state_->agent.trial) hello.resume.trial = state_->agent.trial->id;
+	}
 	const ConnId c = loop_.connect(port);
 	link_ = Linking{c, now, port, scanning};
 	send(c, std::move(hello));
@@ -180,11 +198,12 @@ void TrackClient::on_line(PollLoop&, ConnId c, std::string_view line) {
 		emit(log_, {{"ev", "net_skipped"}, {"why", bad->why}});
 		return;
 	}
-	auto& body = std::get<wire::Envelope<wire::ToTrack>>(parsed).body;
+	auto& envelope = std::get<wire::Envelope<wire::ToTrack>>(parsed);
+	auto& body = envelope.body;
 	if (auto* welcome = std::get_if<wire::Welcome>(&body)) {
 		link_ = Linked{c, now};
 		failures_ = 0;
-		// A welcome that binds sets the session this track reconnects to. P31 saves it in plugin state.
+		// A welcome that binds sets the session this track reconnects to, which the plugin saves.
 		if (welcome->bind_to_hub) side_.bound_session = welcome->hub.session;
 		show({LinkPhase::Registered, welcome->hub.label, std::nullopt, welcome->track_id, status_.port});
 		state_sent_.clear();
@@ -196,10 +215,14 @@ void TrackClient::on_line(PollLoop&, ConnId c, std::string_view line) {
 		show({LinkPhase::Rejected, reject->message, reject->code, std::nullopt, 0});
 	} else if (auto* beat = std::get_if<wire::Heartbeat>(&body); beat && !beat->is_pong) {
 		send(c, wire::Heartbeat{true, beat->n});
+	} else if (auto* set = std::get_if<wire::LayerSet>(&body)) {
+		send(c, inbox_.layer_set(*set), envelope.id);
+	} else if (auto* enable = std::get_if<wire::AgentEnable>(&body)) {
+		inbox_.agent_enable(enable->enabled);
 	} else if (auto* bye = std::get_if<wire::Bye>(&body)) {
 		give_up(now, "The hub said goodbye: " + bye->why);
 	}
-	// layer_set, window_arm, window_cancel and agent_enable arrive with P31 and P32.
+	// window_arm and window_cancel arrive with P32.
 }
 
 void TrackClient::on_http(PollLoop& loop, ConnId c, HttpRequest) { loop.close(c); }
@@ -208,8 +231,8 @@ void TrackClient::on_closed(PollLoop&, ConnId c, CloseReason why) {
 	if (conn() == c) give_up(clock_.now(), close_name(why));
 }
 
-void TrackClient::send(ConnId c, wire::ToHub msg) {
-	loop_.send_line(c, wire::serialize(wire::Envelope<wire::ToHub>{Seq{next_seq_++}, std::nullopt, std::move(msg)}));
+void TrackClient::send(ConnId c, wire::ToHub msg, std::optional<Seq> re) {
+	loop_.send_line(c, wire::serialize(wire::Envelope<wire::ToHub>{Seq{next_seq_++}, re, std::move(msg)}));
 }
 
 void TrackClient::send_state() {

@@ -1,6 +1,7 @@
 #include "track/TrackProcessor.h"
 
 #include "common/Realtime.h"
+#include "track/TrackState.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,14 +14,27 @@ constexpr double automationRampSeconds = 0.020;
 constexpr int playheadLogHz = 10;
 // A host that has not called processBlock for this long is suspended, as track_state reports it.
 constexpr juce::uint32 suspendedAfterMs = 1000;
+// The longest ramp layer_set's schema allows.
+constexpr std::int64_t maxRampMs = 2000;
 
-sp::TrackUid mintUid()
+const char* opName (sp::LayerOp op)
 {
-	std::random_device random;
-	sp::TrackUid uid;
-	for (auto& byte : uid.u.bytes)
-		byte = static_cast<std::uint8_t> (random());
-	return uid;
+	switch (op)
+	{
+		case sp::LayerOp::Trial: return "trial";
+		case sp::LayerOp::Commit: return "commit";
+		case sp::LayerOp::Rollback: return "rollback";
+		case sp::LayerOp::Restore: return "restore";
+	}
+	return "unknown";
+}
+
+juce::DynamicObject::Ptr fields (std::initializer_list<std::pair<const char*, juce::var>> values)
+{
+	auto out = juce::DynamicObject::Ptr (new juce::DynamicObject());
+	for (const auto& [name, value] : values)
+		out->setProperty (name, value);
+	return out;
 }
 } // namespace
 
@@ -28,9 +42,9 @@ TrackProcessor::TrackProcessor()
 	: AudioProcessor (BusesProperties()
 						  .withInput ("Input", juce::AudioChannelSet::stereo())
 						  .withOutput ("Output", juce::AudioChannelSet::stereo())),
-	  uid (mintUid()),
 	  userRev (static_cast<std::uint32_t> (std::random_device {}())),
-	  net (log, *this, uid, [this] { return netState(); })
+	  userRevNow (userRev.rev()),
+	  net (log, *this, *this, [this] { return netState(); })
 {
 	startTimerHz (playheadLogHz);
 }
@@ -53,11 +67,12 @@ bool TrackProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void TrackProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
 	log.prepared (sampleRate, maximumExpectedSamplesPerBlock, isNonRealtime());
+	currentRate = sampleRate;
 	automationRamp = static_cast<std::uint32_t> (std::lround (automationRampSeconds * sampleRate));
 	monoOutput = getMainBusNumOutputChannels() == 1;
 	monoScratch.assign (monoOutput ? static_cast<std::size_t> (std::max (maximumExpectedSamplesPerBlock, 1)) : 0, 0.0f);
 	strip.prepare (sampleRate, getMainBusNumInputChannels() == 1 ? sp::InputLayout::Mono : sp::InputLayout::Stereo);
-	strip.reset (targets());
+	strip.reset (targets (params.read()));
 	preparedRate = sampleRate;
 	preparedLatency = getLatencySamples();
 }
@@ -67,9 +82,17 @@ void TrackProcessor::releaseResources()
 	log.released();
 }
 
-sp::rt::RtParams TrackProcessor::targets() noexcept
+sp::rt::RtParams TrackProcessor::targets (const sp::UserParams& user) noexcept
 {
-	auto out = sp::toRtParams (sp::effective (params.read(), controller.agentLayer(), true), automationRamp);
+	const auto& agent = controller.agentTargets();
+	auto ramp = automationRamp;
+	if (agent.seq != agentSeq)
+	{
+		agentSeq = agent.seq;
+		const auto ms = std::clamp<std::int64_t> (agent.rampMs, 0, maxRampMs);
+		ramp = static_cast<std::uint32_t> (std::lround (static_cast<double> (ms) * currentRate / 1000.0));
+	}
+	auto out = sp::toRtParams (sp::effective (user, agent.layer, true), ramp);
 	if (monoOutput)
 		out.pan = 0.0f;
 	return out;
@@ -79,10 +102,20 @@ void TrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 {
 	log.noteBlock (buffer.getNumSamples());
 	blocks.fetch_add (1, std::memory_order_relaxed);
+	bool playing = false;
+	std::optional<std::int64_t> timeline;
 	if (auto* head = getPlayHead())
 		if (const auto position = head->getPosition())
+		{
 			playhead.store (sp::readPlayhead (*position));
-	const auto blockTargets = targets();
+			playing = position->getIsPlaying();
+			if (const auto samples = position->getTimeInSamples())
+				timeline = *samples;
+		}
+	const auto user = params.read();
+	userRev.observe (user, playing, timeline);
+	userRevNow.store (userRev.rev(), std::memory_order_relaxed);
+	const auto blockTargets = targets (user);
 	auto* left = buffer.getWritePointer (0);
 	const auto n = static_cast<std::uint32_t> (buffer.getNumSamples());
 	if (! monoOutput)
@@ -105,6 +138,7 @@ void TrackProcessor::getStateInformation (juce::MemoryBlock& data)
 		const std::scoped_lock lock (infoLock);
 		sp::saveUserInfo (info.user, state);
 	}
+	sp::saveTrackState ({ net.identity(), controller.saved() }, state);
 	juce::MemoryOutputStream stream (data, false);
 	state.writeToStream (stream);
 }
@@ -113,9 +147,40 @@ void TrackProcessor::setStateInformation (const void* data, int size)
 {
 	const auto state = juce::ValueTree::readFromData (data, static_cast<std::size_t> (size));
 	params.load (state);
-	// Only a state SP Track wrote replaces the user info, the same check params.load makes.
-	if (state.hasType (params.save().getType()))
-		setUserInfo (sp::loadUserInfo (state));
+	// Only a state SP Track wrote replaces the user info and the agent layer, the same check params.load
+	// makes. A project saved before the agent layer existed plays with none and keeps this uid.
+	if (! state.hasType (params.save().getType()))
+		return;
+	setUserInfo (sp::loadUserInfo (state));
+	const auto saved = sp::loadTrackState (state);
+	controller.restore (saved ? saved->agent : sp::TrackController::Saved {});
+	if (saved)
+		net.setIdentity (saved->identity);
+}
+
+sp::wire::LayerAck TrackProcessor::layer_set (const sp::wire::LayerSet& set)
+{
+	const auto ack = controller.layerSet (set, params.read());
+	auto line = fields ({ { "trial", static_cast<juce::int64> (set.trial.v) },
+						  { "op", opName (set.op) },
+						  { "ok", ack.ok },
+						  { "layer_rev", static_cast<juce::int64> (ack.layer_rev) } });
+	if (ack.error)
+		line->setProperty ("error", juce::String (*ack.error));
+	log.write ("layer_set", line);
+	return ack;
+}
+
+void TrackProcessor::agent_enable (bool enabled)
+{
+	controller.setEnabled (enabled);
+	log.write ("agent_enable", fields ({ { "enabled", enabled } }));
+}
+
+void TrackProcessor::hub_link (bool registered, sp::Millis now)
+{
+	if (controller.hubLink (registered, now))
+		log.write ("trial_dropped", fields ({ { "why", "dead_man" }, { "layer_rev", static_cast<juce::int64> (controller.report().layerRev) } }));
 }
 
 void TrackProcessor::updateTrackProperties (const TrackProperties& properties)
@@ -164,8 +229,10 @@ sp::wire::TrackState TrackProcessor::netState()
 	sp::wire::TrackState state;
 	state.info = trackInfo();
 	state.user = params.read();
-	state.agent = controller.agentState();
-	state.user_rev = userRev;
+	const auto agent = controller.report();
+	state.agent = agent.agent;
+	state.layer_rev = agent.layerRev;
+	state.user_rev = userRevNow.load (std::memory_order_relaxed);
 	state.sample_rate = preparedRate;
 	state.latency_samples = preparedLatency;
 	const auto now = juce::Time::getMillisecondCounter();
