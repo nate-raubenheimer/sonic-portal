@@ -230,26 +230,35 @@ stateDiagram-v2
     MeasuringBaseline --> Ready: EvSnapshot
     MeasuringBaseline --> WaitingForPlayback: transport stopped or looping off
     Ready --> Applying: sp_apply admitted (iterations + 1, checkpoint saved)
-    Ready --> Idle: loop range or tempo changed
+    Ready --> Idle: loop range or tempo changed, track lost, revert_all
     Applying --> Settling: every layer_ack ok
     Applying --> WaitingForPlayback: every layer_ack ok, transport stopped or looping off
-    Applying --> RollingBack: ack refused or timed out, track lost
+    Applying --> RollingBack: ack refused or timed out, track lost, Hold
     Settling --> Committing: verdict improved
     Settling --> AwaitingDecision: verdict neutral
-    Settling --> RollingBack: verdict regressed or invalid, track lost
+    Settling --> RollingBack: verdict regressed or invalid, track lost, Hold
     Settling --> WaitingForPlayback: transport stopped or looping off
     AwaitingDecision --> Committing: sp_resolve commit
-    AwaitingDecision --> RollingBack: sp_resolve rollback, lease expired
+    AwaitingDecision --> RollingBack: sp_resolve rollback, lease expired, track lost, Hold
+    WaitingForPlayback --> RollingBack: track lost or Hold, verify pending
     Committing --> Ready: every commit ack or ack timeout (baseline = after)
     RollingBack --> Ready: every rollback ack or ack timeout (old baseline kept)
-    Ready --> Paused: iterations = cap, as the trial ends
+    Committing --> Idle: track lost
+    RollingBack --> Idle: track lost, or every rollback ack after one
+    Ready --> Paused: Hold, or a trial ends at the cap or by Hold
+    Idle --> Paused: Hold
+    WaitingForPlayback --> Paused: Hold, no trial
+    MeasuringBaseline --> Paused: Hold
     Paused --> Ready: human presses Continue (counter = 0)
+    Paused --> Idle: human presses Continue, no baseline held
     Idle --> Faulted: hub error
 ```
 
-States are one `std::variant` (`core/include/sp/loop.h`), and each carries only its own data. A `Trial` exists only inside `Applying`, `Settling`, `AwaitingDecision`, `Committing` and `RollingBack`, and it holds the non-null baseline. `Ready` and `Paused` hold the baseline only. `Snapshot` has no public constructor, so "an unsettled snapshot" cannot be built. The agent cannot leave `Paused`. Only `EvUserContinue` from the master window does. Hold in the master window rolls back any trial and pauses.
+States are one `std::variant` (`core/include/sp/loop.h`), and each carries only its own data. A `Trial` exists only inside `Applying`, `Settling`, `AwaitingDecision`, `Committing` and `RollingBack`, and it holds the non-null baseline. `Ready` and `Paused` hold the baseline only. `Snapshot` has no public constructor, so "an unsettled snapshot" cannot be built. The agent cannot leave `Paused`. Only `EvUserContinue` from the master window does. Hold in the master window rolls back any trial and pauses. A Hold that lands while a commit or rollback is already sent ends the trial at once: the commit stands, because its verdict was improved or the agent chose it. `Paused` holds no baseline when Hold came before one, or when a lost track or another loop made it stale, so Continue returns to `Idle`.
 
-**Blocking apply.** `sp_apply` is admitted in `Ready` and parks its call with a deadline of `wait_s`. `step()` answers the parked call when the loop reaches `Ready`, `AwaitingDecision`, `WaitingForPlayback` or `Paused`, or when the deadline passes. On `EvSnapshot` in `Settling`, `step()` calls `verify()` and follows `disposition(verdict)`. `Improved` commits, `Regressed` and `Invalid` roll back, and `Neutral` asks the agent. `disposition` is derived from the report and never stored, so it cannot disagree with it. `LoopModel.last_trial` keeps the outcome, the report and the verify snapshot after the trial state is gone. That lets a late `sp_measure` or `sp_status` report a trial whose `sp_apply` timed out, and lets the reconnect table resend a lost commit.
+**Interruptions.** A lost track rolls back any open trial, because its verify window can no longer hear every track, and the rollback waits only for the other tracks. Every baseline held then heard the lost track, so the loop keeps none: `Ready` returns to `Idle`, a trial ends in `Idle` (a commit or rollback already sent ends at once, its late acks not needed because no apply can follow before a fresh baseline), `Paused` drops its baseline, and a baseline window is re-armed. In `Ready`, a tempo change, or a loop that no longer fits the window the baseline heard (its length differs, or the baseline's start lies outside it), returns the loop to `Idle`. The comparison is with the baseline's window, so a loop moved while stopped counts too. `revert_all` is accepted in `Idle` and `Ready`, restores checkpoint 0 and returns to `Idle`. The pass's first apply saves checkpoint 0, so before it `revert_all` changes nothing. With a trial open it is refused as `trial_pending`, and in `Paused` as `wrong_loop_state`. `sp_apply` in a `Paused` reached by the iteration cap is refused as `iteration_cap_reached`. A hub error faults the loop from `Idle`, as the hub starts. No event leaves `Faulted`.
+
+**Blocking apply.** `sp_apply` is admitted in `Ready` and parks its call with a deadline of `wait_s`. `step()` answers the parked call when the loop reaches `Idle`, `Ready`, `AwaitingDecision`, `WaitingForPlayback`, `Paused` or `Faulted`, or when the deadline passes. On `EvSnapshot` in `Settling`, `step()` calls `verify()` and follows `disposition(verdict)`. `Improved` commits, `Regressed` and `Invalid` roll back, and `Neutral` asks the agent. `disposition` is derived from the report and never stored, so it cannot disagree with it. `LoopModel.last_trial` keeps the outcome, the report and the verify snapshot after the trial state is gone. That lets a late `sp_measure` or `sp_status` report a trial whose `sp_apply` timed out, and lets the reconnect table resend a lost commit.
 
 **Window rule** (spike #5, `plan_window()`). A window is a whole number of loops (default 1), on a shared frame grid of 1024 samples, in timeline samples. Loop length comes from the host loop points, read only while playing (spike #3). If the host gives no loop information, the window is `fallback_bars` (default 4, set in the master window) from tempo and time signature. If the host plays with its loop switch off, no window is planned: the playhead runs on, so a baseline and its verify window would hear different music. The loop waits in `WaitingForPlayback` and asks the user to set a loop. Start = now + 1 s of audio, wrapped into the loop range and rounded up to the grid. Each track starts at exactly that sample (section 3). A snapshot is ready when the window has elapsed plus one analysis frame (8.34 s at 4 bars, 120 bpm, 48 kHz). A seek or a tempo change while playing aborts the window and arms a fresh one. A stop, or the loop switch turned off, aborts the window and returns the loop to `WaitingForPlayback`, which keeps an open trial and resumes its verify window when playback starts again.
 
