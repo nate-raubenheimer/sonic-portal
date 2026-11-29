@@ -313,6 +313,22 @@ TEST_CASE("an overlap_db expectation reads the pair's alert, and a high alert th
 	CHECK(r.verdict == Verdict::Improved);
 }
 
+TEST_CASE("an overlap_db expectation is not met when louder alerts push its pair out of a full verify list") {
+	Pair p;
+	for (auto* tracks : {&p.before, &p.after}) {
+		(*tracks)[0].cells = test::band_cells(Band::UpperMid, -20.0);
+		(*tracks)[1].cells = test::band_cells(Band::UpperMid, -28.0);   // 8 dB apart: -5.64 dB, unchanged
+		for (const char* id : {"trk_0000c1", "trk_0000c2", "trk_0000c3", "trk_0000c4", "trk_0000c5"})
+			tracks->emplace_back(id);
+	}
+	for (std::size_t i = 2; i < p.after.size(); ++i)
+		p.after[i].cells = test::band_cells(Band::Sub, -20.0);   // 5 equal tracks: 10 pairs at -3.98 dB
+	const auto r = p.verify({OverlapExpect{test::track_id(kOther), test::track_id(kMoved), Band::UpperMid}});
+
+	CHECK_FALSE(r.expectations[0].met);
+	CHECK(r.verdict == Verdict::Neutral);
+}
+
 TEST_CASE("mix_check_changed: a mix_check shift over 1.5 dB that no moved track explains invalidates the trial") {
 	// Both tracks read 0 dB in every band, so the baseline master at 0 dB reads 3 dB under the leaf sum.
 	auto fader = improved_pair();

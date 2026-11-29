@@ -6,7 +6,8 @@
 namespace sp {
 namespace {
 
-// Masking alerts start at this C2 overlap (spike 05), so a pair with no alert overlaps less than this.
+// Masking alerts start at this C2 overlap (spike 05), so a pair missing from a list that is not full
+// overlaps less than this.
 constexpr double kNoAlertOverlapDb = -10.0;
 
 // What a collateral item does to the verdict. Ordered, so the worst item wins.
@@ -58,6 +59,7 @@ std::optional<double> read(const Snapshot& s, const ScalarExpect& e) {
 std::optional<double> read(const Snapshot& s, const OverlapExpect& e) {
 	for (const auto& alert : s.masking())
 		if (alert.band == e.band && same_pair(alert.tracks, e.a, e.b)) return alert.overlap_db;
+	if (s.masking().size() >= kMaxMaskingAlerts) return std::nullopt;   // pushed out by stronger pairs
 	return kNoAlertOverlapDb;
 }
 
