@@ -12,18 +12,6 @@ namespace sp
 namespace
 {
 
-const char* formatName (const juce::AudioProcessor& processor)
-{
-	// The CLAP wrapper leaves wrapperType undefined and marks the instance through clap_properties.
-	if (auto* clap = dynamic_cast<const clap_juce_extensions::clap_properties*> (&processor); clap != nullptr && clap->is_clap)
-		return "clap";
-	if (processor.wrapperType == juce::AudioProcessor::wrapperType_VST3)
-		return "vst3";
-	if (processor.wrapperType == juce::AudioProcessor::wrapperType_AudioUnit)
-		return "au";
-	return "other";
-}
-
 // The log file, or an empty File when the debug-log switch is absent. macOS only for now.
 juce::File logFileFor (const juce::String& id)
 {
@@ -49,8 +37,20 @@ std::atomic<int> instances { 0 };
 
 } // namespace
 
+const char* pluginFormat (const juce::AudioProcessor& processor)
+{
+	// The CLAP wrapper leaves wrapperType undefined and marks the instance through clap_properties.
+	if (auto* clap = dynamic_cast<const clap_juce_extensions::clap_properties*> (&processor); clap != nullptr && clap->is_clap)
+		return "clap";
+	if (processor.wrapperType == juce::AudioProcessor::wrapperType_VST3)
+		return "vst3";
+	if (processor.wrapperType == juce::AudioProcessor::wrapperType_AudioUnit)
+		return "au";
+	return "other";
+}
+
 EventLog::EventLog (const char* role, const juce::AudioProcessor& processor)
-	: id (juce::String (role) + "-" + formatName (processor) + "-" + juce::String (++instances))
+	: id (juce::String (role) + "-" + pluginFormat (processor) + "-" + juce::String (++instances))
 {
 	file = logFileFor (id);
 	enabled = file != juce::File();

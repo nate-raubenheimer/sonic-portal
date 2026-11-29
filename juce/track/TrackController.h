@@ -23,11 +23,13 @@ public:
 
 	// Audio thread. The active agent layer, or zero offsets while the user's A/B switch is off.
 	const AgentLayer& agentLayer() noexcept { return published.acquire(); }
+	// Any thread but the audio thread: the whole agent state, for track_state.
+	AgentState agentState() const;
 
 private:
 	void publish(); // caller holds mutex
 
-	std::mutex mutex;
+	mutable std::mutex mutex;
 	AgentState state;
 	rt::TripleBuffer<AgentLayer> published;
 };

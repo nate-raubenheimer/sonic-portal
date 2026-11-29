@@ -10,6 +10,10 @@
 namespace sp
 {
 
+// "vst3", "au", "clap", or "other" for a processor no plugin wrapper made. Call it after the
+// processor's bases are constructed.
+const char* pluginFormat (const juce::AudioProcessor&);
+
 // One JSON line per lifecycle event of a plugin instance. The log is on only when the file
 // <dir>/debug-log exists, where <dir> is the discovery directory (architecture section 5). A file
 // switch reaches hosts started from the Dock, where an environment variable would not. The file is
