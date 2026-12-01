@@ -24,6 +24,7 @@ RUNS="${SP_VERIFY_RUNS:-$VERIFY/runs}"
 export SP_VERIFY_RUNS="$RUNS"
 
 die() { echo "run.sh: $*" >&2; exit 2; }
+# Wall time in fractional seconds. macOS date has no sub-second format, and bash has no float maths.
 now() { python3 -c 'import time; print(time.time())'; }
 
 # One kit run per machine: the debug-log switch, the log directory and the installed plug-ins are
@@ -38,6 +39,7 @@ lock() {
 	echo $$ > "$LOCK/pid"
 	if [ ! -e "$SWITCH" ]; then touch "$SWITCH"; touch "$LOCK/made-switch"; fi
 	trap unlock EXIT
+	# Turn a signal into an exit, so the EXIT trap releases the lock and kills REAPER.
 	trap 'exit 130' INT TERM
 }
 # REAPER runs in its own process group, so Ctrl-C never reaches it: kill the one this run started.
@@ -54,6 +56,10 @@ unlock() {
 launch() {
 	local project=$1 script=$2 out=$3 limit=$4 timed_out=false start pid code hooks_pid=
 	start=$(now)
+	# Job control gives the background job its own process group, whose id is REAPER's pid, so
+	# `kill -- -$pid` reaches REAPER and the scanner children it spawns. -newinst starts a new REAPER
+	# even when the user's own is running. -ignoreerrors keeps load errors from opening a dialog that
+	# would block the driver.
 	set -m
 	"$REAPER" -cfgfile "$CFG" -nosplash -newinst -ignoreerrors "$project" "$script" > "$out/reaper-output.txt" 2>&1 &
 	pid=$!
@@ -81,6 +87,8 @@ launch() {
 	echo "  reaper pid $pid exit $code timed_out $timed_out"
 }
 
+# REAPER writes the VST3 scan cache as it goes, so an SP Track entry there marks a config that has
+# scanned at least once. warm() then checks all three formats.
 cold() { ! grep -q "SP_Track.vst3" "$CFG_DIR/reaper-vstplugins_arm64.ini" 2>/dev/null; }
 
 # Put the audio settings every scenario assumes into the kit config, keeping whatever else REAPER
@@ -116,6 +124,8 @@ warm() {
 	local out="$CFG_DIR/warm"
 	for attempt in 1 2 3; do
 		rm -rf "$out"; mkdir -p "$out"
+		# A one-track project and a script that inserts SP Track in each format, writes each FX index
+		# (-1 when REAPER cannot find that format), saves, and quits (action 40004).
 		printf '<REAPER_PROJECT 0.1 "7.86/macOS-arm64" 0 0\n  <TRACK\n  >\n>\n' > "$out/warm.RPP"
 		cat > "$out/warm.lua" <<-EOF
 			local tr = reaper.GetTrack(0, 0)
@@ -172,6 +182,7 @@ cleanup() {
 	echo "evidence kept in $RUNS"
 }
 
+# --help prints the header comment by line number (2 to 13), so moving the header breaks the help.
 case "${1:-}" in
 	"" | -h | --help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 	--list) ls "$VERIFY/scenarios" | sed -n 's/\.py$//p'; exit 0 ;;

@@ -76,7 +76,7 @@ sp_add_plugin(SPTrack track
 	CLAP_FEATURES audio-effect mixing)
 
 # Never set AU_SANDBOX_SAFE on the master AU. A sandboxed AU cannot listen on a port, and the master
-# hosts the hub's listener (spike #1, docs/spikes/01-ipc.md).
+# will host the hub's listener (spike #1, docs/spikes/01-ipc.md).
 sp_add_plugin(SPMaster master
 	NAME "SP Master"
 	CODE Mstr

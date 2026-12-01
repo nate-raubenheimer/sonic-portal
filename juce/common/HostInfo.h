@@ -1,5 +1,9 @@
 #pragma once
 
+// What a plug-in learns about its track from the host (name, colour, index, role), what the user
+// overrides, and the playhead. Plain values plus one adapter per plug-in format. None of these types
+// locks, so the owner guards them: TrackProcessor holds them under its infoLock.
+
 #include "sp/domain.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -44,6 +48,7 @@ struct UserInfo
 	bool operator== (const UserInfo&) const = default;
 };
 
+// The host's fields and the user's overrides for one track instance.
 struct HostInfo
 {
 	HostFields host;
@@ -63,7 +68,7 @@ struct HostInfo
 void saveUserInfo (const UserInfo&, juce::ValueTree& state);
 UserInfo loadUserInfo (const juce::ValueTree& state);
 
-// Adapters from each format's delivery to a HostReport.
+// Adapters from each format's delivery to a HostReport. Each runs on the thread the host delivers on.
 HostReport fromTrackProperties (const juce::AudioProcessor::TrackProperties&);
 HostReport fromClapTrackInfo (const clap_track_info&); // ClapInfo.cpp
 
@@ -88,9 +93,11 @@ struct Playhead
 	JUCE_END_IGNORE_WARNINGS_GCC_LIKE
 };
 
+// Audio thread. Allocation and lock free.
 Playhead readPlayhead (const juce::AudioPlayHead::PositionInfo&) noexcept;
 
-// Event log fields. For HostInfo: the effective info plus the host's colour and index.
+// Event log fields. For HostInfo: the effective info plus the host's colour and index. Allocates, so
+// never on the audio thread.
 juce::DynamicObject::Ptr describe (const HostInfo&);
 juce::DynamicObject::Ptr describe (const Playhead&);
 

@@ -1,3 +1,4 @@
+// EventLog: one JSON line per lifecycle event of a plug-in instance, behind a file switch.
 #include "common/EventLog.h"
 
 #include <clap-juce-extensions/clap-juce-extensions.h>
@@ -33,6 +34,7 @@ juce::File logFileFor (const juce::String& id)
 #endif
 }
 
+// Instances of this binary so far, so two instances in one host process log to different files.
 std::atomic<int> instances { 0 };
 
 } // namespace

@@ -1,3 +1,5 @@
+// The VST3 channel-context adapter. It replaces JUCE's IInfoListener so the plug-in also learns the
+// track's index and namespace, which stock JUCE drops.
 #include "common/HostInfo.h"
 
 #include <atomic>

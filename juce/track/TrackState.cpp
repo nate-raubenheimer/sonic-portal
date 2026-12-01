@@ -1,3 +1,4 @@
+// TrackState: saving and loading the identity and the committed agent layer as a ValueTree child.
 #include "track/TrackState.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@ namespace sp
 namespace
 {
 
+// These names are in saved projects, so they are permanent.
 const juce::Identifier savedType ("track_saved");
 const juce::Identifier uidKey ("uid"), sessionKey ("bound_session"), revKey ("layer_rev"), enabledKey ("agent_enabled");
 const juce::Identifier levelKey ("level"), panKey ("pan"), widthKey ("width"), makeupKey ("makeup");

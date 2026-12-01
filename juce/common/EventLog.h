@@ -1,5 +1,8 @@
 #pragma once
 
+// The per-instance debug event log that SP Track and SP Master write, and that the verify/ kit reads
+// as evidence of what a host did.
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
@@ -20,7 +23,8 @@ const char* pluginFormat (const juce::AudioProcessor&);
 // ~/Library/Logs/SonicPortal/<pid>-<role>-<format>-<n>.jsonl, with n counting instances per binary.
 //
 // noteBlock runs on the audio thread. It only updates atomics and never writes. Every other method
-// runs off the audio thread.
+// runs off the audio thread, allocates, and may block on the file. The log lives as long as its
+// processor. macOS only for now: on other platforms the log is always off.
 class EventLog
 {
 public:
@@ -29,20 +33,25 @@ public:
 	// Logs any unreported block sizes, then "destruct".
 	~EventLog();
 
+	// Logs "prepare". Called from prepareToPlay.
 	void prepared (double sampleRate, int maximumBlockSize, bool nonRealtime);
 	// Logs the smallest and largest block since the last report, then "release".
 	void released();
+	// Audio thread. Counts one block. Lock free and allocation free.
 	void noteBlock (int numSamples) noexcept;
-	// One event line: ts, ev, id, then `fields`.
+	// One event line: ts, ev, id, then `fields`. Any thread but the audio thread. Lines from several
+	// threads serialise on `writing`.
 	void write (const char* event, juce::DynamicObject::Ptr fields = nullptr);
 
 private:
 	void reportBlocks();
 
 	juce::File file;
-	bool enabled = false;
+	bool enabled = false; // fixed at construction, so noteBlock reads it without a lock
 	juce::String id;
 	std::mutex writing;
+	// The audio thread writes these. reportBlocks resets them from released() and the destructor, when
+	// no block runs.
 	std::atomic<int> smallestBlock { INT_MAX }, largestBlock { 0 };
 	std::atomic<std::int64_t> blocks { 0 };
 

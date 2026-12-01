@@ -1,4 +1,11 @@
-"""Cases for the kit's pass predicates (ctest: verify.checks). Runs under unittest or pytest."""
+"""Cases for the kit's pass predicates in verify/checks.py and the step validation in verify/reaper/gen.py.
+
+ctest runs them as verify.checks (core/tests/verify/tests.cmake). No DAW is needed: the run.sh case
+starts a fake REAPER that only sleeps. It needs bash and a POSIX process model. By hand, run either:
+
+  cd verify && python3 -m unittest -v test_checks
+  python3 -m pytest verify/test_checks.py -q
+"""
 import array
 import json
 import math
@@ -127,6 +134,7 @@ class Quit(unittest.TestCase):
         with open(os.path.join(cfg, "reaper-vstplugins_arm64.ini"), "w") as f:
             f.write("[vstcache]\nSP_Track.vst3=0,0{0,SP Track (Sonic Portal)\n")  # marks the config warm
         runs = os.path.join(home, "runs")
+        # A temporary HOME keeps the lock, the debug-log switch and the log directory off the real ones.
         env = dict(os.environ, HOME=home, SP_REAPER=fake, SP_VERIFY_CFG=cfg, SP_VERIFY_RUNS=runs, SP_VERIFY_TIMEOUT="2")
         proc = subprocess.run(["bash", os.path.join(VERIFY, "reaper", "run.sh"), "load", "fmt=vst3"], env=env,
                               capture_output=True, text=True, timeout=60)
