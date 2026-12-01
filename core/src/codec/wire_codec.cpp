@@ -1,3 +1,4 @@
+// Implements parse_to_hub, parse_to_track and serialize from sp/wire_codec.h. Added by P10 (issue #20).
 #include "sp/wire_codec.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@ using namespace sp::codec;
 
 static_assert(std::endian::native == std::endian::little, "cells travel as float32 little endian");
 
+// Wire names, indexed by each enum's underlying value. The order must match the enum declarations.
 constexpr std::array<std::string_view, 3> kHostFamily{"vst3", "au", "clap"};
 constexpr std::array<std::string_view, 3> kInfoSource{"none", "host", "user"};
 constexpr std::array<std::string_view, 4> kLayerOp{"trial", "commit", "rollback", "restore"};
@@ -33,6 +35,7 @@ CellMatrix cells(const json& o) {
     if (bytes->size() % kCellBytes != 0 || bytes->size() / kCellBytes != frames) bad("cells do not match frames");
     std::vector<float> data(bytes->size() / sizeof(float));
     std::memcpy(data.data(), bytes->data(), bytes->size());
+    // Negated so that NaN, which fails every comparison, is refused too.
     for (float x : data)
         if (!(x >= 0.0f && x <= std::numeric_limits<float>::max())) bad("cell power is negative or not finite");
     return *CellMatrix::make(frames, std::move(data));
@@ -94,7 +97,9 @@ TrackState read_track_state(const json& j) {
     m.sample_rate = number(j, "sample_rate");
     m.latency_samples = integer<std::int32_t>(j, "latency_samples", 0);
     m.suspended = boolean(j, "suspended");
-    m.user.bypass = j.contains("bypass") && boolean(j, "bypass");
+    // Issue #64 added bypass to track_state as an optional field. An absent one reads as false, so a
+    // track built before it still parses.
+    m.user.bypass =j.contains("bypass") && boolean(j, "bypass");
     return m;
 }
 
@@ -274,6 +279,9 @@ struct Reader {
     Variant (*read)(const json&);
 };
 
+// Wraps a reader that returns one message type so it returns the direction's variant, which lets one
+// table hold every reader. ping and pong share Heartbeat, so each direction has one more entry than
+// its variant has types.
 template <class Variant, class Msg, Msg (*Read)(const json&)>
 Variant as(const json& j) { return Read(j); }
 
@@ -321,11 +329,13 @@ Parsed<Variant> parse(std::string_view line, const std::array<Reader<Variant>, N
         const std::string t = string(j, "t");
         for (const auto& r : table) {
             if (r.t != t) continue;
+            // heartbeat.json has no `re`. An `re` on a ping or pong is dropped, not refused.
             const bool heartbeat = t == "ping" || t == "pong";
             std::optional<Seq> re;
             if (!heartbeat && j.contains("re")) re = Seq{u64(j, "re")};
             return Envelope<Variant>{id, re, r.read(j)};
         }
+        // A type this protocol knows, in the wrong direction, is a peer bug and not a newer version.
         if (known_in(other_direction, t)) bad(t + " is sent the other way");
         return UnknownType{t};
     } catch (const Bad& b) {
@@ -341,6 +351,7 @@ std::string serialize_any(const Envelope<Variant>& e) {
     const char* t = std::visit([&](const auto& m) { return write(j, m); }, e.body);
     j["t"] = t;
     if (e.re && !std::holds_alternative<Heartbeat>(e.body)) j["re"] = e.re->v;
+    // replace writes U+FFFD for invalid UTF-8, such as a host track name, where the default would throw.
     return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 

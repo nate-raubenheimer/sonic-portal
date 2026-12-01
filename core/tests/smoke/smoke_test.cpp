@@ -1,4 +1,5 @@
-// Proves the test runner builds, links sp-core and its JSON library, and runs.
+// Proves the test runner builds, links sp-core and its JSON library, and runs. Added with P01,
+// issue #10.
 #include <catch2/catch_test_macros.hpp>
 #include <limits>
 #include <nlohmann/json.hpp>

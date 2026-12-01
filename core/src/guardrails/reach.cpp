@@ -1,3 +1,4 @@
+// Implements GuardrailEngine::reach from sp/guardrails.h: the formula in architecture section 7.
 #include <cmath>
 #include "sp/guardrails.h"
 
@@ -7,6 +8,8 @@ TrackReach GuardrailEngine::reach(const UserParams& user, const AgentLayer& comm
     // One control, in the space its limits are written in. On a tie the more lasting limit is named,
     // so the reason an apply reports is the one that will still hold on the next apply.
     auto one = [](double u, double a, const ControlLimit& lim, double L, double H) noexcept {
+        // A non-finite committed offset freezes the control. check_layer then refuses every trial until a
+        // Restore replaces the layer.
         if (!std::isfinite(a)) return DeltaRange{};
         double hi = lim.step;
         ClampReason hi_why = ClampReason::Step;

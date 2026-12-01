@@ -1,3 +1,5 @@
+// Implements GuardrailEngine::predict_makeup from sp/guardrails.h. makeup_test.cpp checks it against the
+// loudness change of pink noise through the digital filters the track plays.
 #include <algorithm>
 #include <array>
 #include <cmath>

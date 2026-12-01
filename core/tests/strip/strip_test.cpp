@@ -1,5 +1,6 @@
 // StripProcessor against analytic references: the RBJ cookbook magnitude formula, the spike #5
 // width and balance formulas, both pan laws, exact ramp lengths, and a per-sample EQ ramp.
+// Verifies P06, issue #16.
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <cmath>

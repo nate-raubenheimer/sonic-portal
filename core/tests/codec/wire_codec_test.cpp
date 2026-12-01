@@ -1,3 +1,6 @@
+// The wire codec and base64 (sp/wire_codec.h). Every schemas/examples wire example round-trips in its
+// direction, every invalid one is refused, and envelope, size and direction rules hold. Added with P10,
+// issue #20. The track_state bypass cases came with issue #64.
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstring>

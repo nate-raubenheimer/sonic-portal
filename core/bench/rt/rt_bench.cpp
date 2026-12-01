@@ -1,7 +1,8 @@
-// ns per operation for the rt.h primitives, as the audio thread calls them. Each row is the median
-// of kRuns runs with their range. Exits 1 when acquire, idle or with a writer publishing, is above
-// 50 ns, or a 64-sample stereo push is above 300 ns (plan P05). The two handoff rows are reported,
-// not gated: they time cross-core cache misses, and one miss alone is near 60 ns on an M-series Mac.
+// ns per operation for the rt.h primitives. Each row is the median of kRuns runs with their range.
+// Exits 1 when acquire, idle or with a writer publishing, is above 50 ns, or a 64-sample stereo push
+// is above 300 ns (plan P05, issue #15). It also exits 1 when a push is refused or a handoff read
+// misses the new value. The two handoff rows are reported, not gated: they time cross-core cache
+// misses, and one miss alone is near 60 ns on an M-series Mac.
 #include <algorithm>
 #include <array>
 #include <atomic>

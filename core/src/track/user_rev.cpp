@@ -1,3 +1,4 @@
+// Implements UserRev from sp/track_model.h, the user_rev rule of architecture section 6.
 #include "sp/track_model.h"
 
 namespace sp {
@@ -38,7 +39,7 @@ void UserRev::observe(const UserParams& user, bool playing, std::optional<std::i
     }
     for (std::size_t i = 0; i < kControls; ++i) {
         if (now[i] == last_[i]) continue;
-        if (!playing) bump = true;
+        if (!playing) bump = true;   // no automation plays while stopped, so any change is an edit
         else if (changes_[i] < 2) ++changes_[i];
     }
     if (bump) ++rev_;

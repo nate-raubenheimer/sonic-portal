@@ -1,3 +1,5 @@
+// SnapshotBuilder: when a window completes, which reports it takes, eviction from the ring of 8, and
+// stamps by value. Added with P07, issue #17.
 #include <catch2/catch_test_macros.hpp>
 #include <vector>
 #include "../support/snapshots.h"

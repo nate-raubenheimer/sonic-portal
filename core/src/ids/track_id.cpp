@@ -1,3 +1,4 @@
+// Implements TrackId from sp/ids.h.
 #include "sp/ids.h"
 
 #include <algorithm>

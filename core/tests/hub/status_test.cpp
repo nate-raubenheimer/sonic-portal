@@ -1,5 +1,5 @@
 // status_of: reach per track, the transport in bars, and the replies that tests.cmake checks against
-// schemas/tools/sp_status.output.json with ajv.
+// schemas/tools/sp_status.output.json with ajv. Added with P25, issue #35.
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <filesystem>
@@ -22,7 +22,7 @@ void check_range(const mcp::Range& got, const DeltaRange& want) {
     CHECK(got.hi() == want.hi());
 }
 
-// A transport playing a loop from `start` to `end` quarter notes, as Bitwig reports it, in samples.
+// A transport playing a loop from `start_q` to `end_q` quarter notes, as Bitwig reports it, in samples.
 TransportView playing_loop(double start_q, double end_q, double bpm, int num, int den) {
     TransportView t;
     t.playing = true;
@@ -85,7 +85,7 @@ TEST_CASE("Each track's reach is GuardrailEngine::reach of its user values and c
         CHECK(s.tracks[i].id == tracks[i].id);
         CHECK(s.tracks[i].connected);
     }
-    CHECK(s.tracks[1].reach.level_db.hi() == 0.5);   // 12 dB ceiling minus 10 + 1.5
+    CHECK(s.tracks[1].reach.level_db.hi() == 0.5);   // 12 dB ceiling minus (10 + 1.5)
     CHECK(s.tracks[1].effective.level.value() == 11.0);   // what plays: user plus the trial layer
     CHECK(s.tracks[1].agent.level.v == 1.5);              // agent shows the committed layer
 }

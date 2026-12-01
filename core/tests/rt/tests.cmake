@@ -1,7 +1,7 @@
 # rt.tsan builds the rt stress tests with ThreadSanitizer and runs them as their own ctest test, so
 # every CI job that runs ctest also runs the race check. ThreadSanitizer finds a race from the
 # happens-before order of one overlap, not from many, so 10^6 operations keep the run short. MSVC has
-# no ThreadSanitizer.
+# no ThreadSanitizer. Plan P05, issue #15.
 if(NOT MSVC)
 	file(GLOB rt_tsan_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_test.cpp)
 	list(FILTER rt_tsan_sources EXCLUDE REGEX "no_alloc_test\\.cpp$")

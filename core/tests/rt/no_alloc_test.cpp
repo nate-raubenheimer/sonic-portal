@@ -1,3 +1,5 @@
+// After SampleRing::prepare, publish, acquire, store, try_load, push and pop on the sp/rt.h types
+// allocate nothing. Verifies P05, issue #15.
 // Replaces global operator new to count allocations made on this thread while a scope is open.
 // Left out of the ThreadSanitizer build, whose runtime owns operator new.
 #include <catch2/catch_test_macros.hpp>

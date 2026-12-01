@@ -1,3 +1,7 @@
+// The MCP codec (sp/mcp_codec.h). Every schemas/examples tools example round-trips, every invalid one
+// is refused for the reason its name gives, and parse_call keeps the input schemas' defaults, item
+// counts, id patterns and unknown-field rule. Added with P11, issue #21. P26 (issue #36) added the
+// sp_measure warnings case.
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>

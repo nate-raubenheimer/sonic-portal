@@ -1,3 +1,5 @@
+// The Analyzer's streaming window: block-size independence, a start offset inside a block through
+// rt::SampleRing, settling and reset, whole input, and the Averaging golden rows. Added with P20, issue #30.
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -22,6 +24,7 @@ void feed(sp::Analyzer& a, const golden::Stereo& s, std::size_t begin, std::size
     }
 }
 
+// Within 1e-6 relative, the P20 bar.
 bool close(double a, double b) { return std::fabs(a - b) <= 1e-6 * std::max(std::fabs(a), std::fabs(b)); }
 
 void require_same(const sp::Analyzer& a, const sp::Analyzer& b) {

@@ -1,4 +1,4 @@
-# Golden fixtures for the C++ Analyzer, made by the spike #5 oracle in tools/dsp-oracle.
+# Golden fixtures for the C++ Analyzer, made by the spike #5 oracle in tools/dsp-oracle. Added with P17, issue #27.
 #   golden.venv    builds the oracle's venv in <build>/golden/venv.
 #   golden.oracle  reruns run_all.py and fails on any difference from the committed results.txt.
 #   golden.export  writes <build>/golden/expected.json and the signals it names. See export_golden.py.

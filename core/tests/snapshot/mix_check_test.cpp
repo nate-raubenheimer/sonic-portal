@@ -1,4 +1,5 @@
 // mix_check: the master against the power sum of the leaf tracks (architecture section 7, pre-fader measurement).
+// Added with P21, issue #31.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
