@@ -1,6 +1,6 @@
 # Build and test Sonic Portal
 
-In this tutorial you clone Sonic Portal, build the portable core and the test hub, and run the test suite. On macOS you also build the two plug-ins. It takes about 10 minutes on a recent machine, most of it compiling and testing.
+In this tutorial you clone Sonic Portal, build the portable core and the test hub, and run the test suite. On macOS you also build the two plug-ins. It takes about 15 minutes, most of it installing tools, compiling, and testing.
 
 The steps were run on macOS 27 (Apple Silicon, Apple clang 21, CMake 4.2) and on Ubuntu 24.04 (GCC 13, CMake 3.28). The counts and times below come from those runs.
 
@@ -53,7 +53,7 @@ The first configure downloads Catch2 and nlohmann/json, pinned by hash in `cmake
 cmake --build build --parallel 4
 ```
 
-The build compiles with warnings as errors. It took 34 seconds on the Mac. The last lines name the test executables and the hub:
+The build compiles with warnings as errors. It took 34 seconds on the Mac and 2.5 minutes in the Ubuntu container. The output ends with `Built target` lines for the test executables and the hub, such as:
 
 ```
 [ 98%] Built target sp-hubd
@@ -78,7 +78,9 @@ live      =  16.82 sec*proc (4 tests)
 static    =   8.02 sec*proc (19 tests)
 ```
 
-It took 97 seconds on the Mac. The `live` tests start `sp-hubd` on ports 47900 to 47909, so close anything else that listens there. If Python 3.12 or ffmpeg is missing, ctest lists the `golden` tests under "The following tests did not run" as skipped, and the run still passes.
+It took 97 seconds on the Mac and 6.5 minutes in the Ubuntu container. The `live` tests start `sp-hubd` on ports 47900 to 47909, so close anything else that listens there. If Python 3.12 or ffmpeg is missing, ctest lists the `golden` tests under "The following tests did not run" as skipped, and the run still passes.
+
+If you build inside a Docker container, `rt.tsan` fails with `setarch: failed to set personality to aarch64: Operation not permitted`, with your machine's architecture in the message. Docker's default seccomp profile blocks the call that `setarch -R` makes. Start the container with `--security-opt seccomp=unconfined`, as `ci/local.sh` does.
 
 You now have a working core build. `build/tools/sp-hubd/sp-hubd` is the hub as its own process. To call its MCP tools from Claude Code, follow [Connect an MCP client to a test hub](../how-to/connect-an-mcp-client.md).
 
