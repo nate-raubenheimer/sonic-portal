@@ -1,3 +1,6 @@
+# The Sonic Portal build: cmake -S . -B build, then ctest --test-dir build. SP_PLUGINS (juce/CMakeLists.txt,
+# on by default only on macOS) adds the JUCE plugins and the bench. With -DSP_PLUGINS=OFF the build never
+# fetches JUCE. ci/local.sh shows the configure and test commands of each CI job.
 cmake_minimum_required(VERSION 3.25)
 project(sonic-portal LANGUAGES CXX)
 

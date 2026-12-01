@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The P22 live check: curl and nc against sp-net-fixture on a real loopback port.
+# The sp-net live check from #32 (P22): curl and nc against sp-net-fixture on a real loopback port.
 # Usage: live.sh <path to sp-net-fixture>. Prints one line per check and exits non-zero on any failure.
+# ctest runs it as net.live on macOS and Linux.
 set -uo pipefail
 
 fixture=$1

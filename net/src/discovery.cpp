@@ -1,3 +1,5 @@
+// FileDiscoveryStore and user_discovery_dir: the hub records on disk, parsed with nlohmann/json and
+// checked against the same rules as schemas/discovery/hub_record.json.
 #include "sp/net/discovery.h"
 #include <algorithm>
 #include <cerrno>
@@ -30,6 +32,8 @@ namespace fs = std::filesystem;
 using nlohmann::json;
 using ports::HubRecord;
 
+// A loopback connect settles at once. The timeout matters only when a hung listener's backlog is full,
+// and then the record counts as live.
 constexpr int kProbeTimeoutMs = 250;
 
 // "<digits>-<lowercase alphanumerics>", as the schema's pattern. It names a file, so nothing else passes.
@@ -155,6 +159,7 @@ std::optional<HubRecord> read_record(const fs::path& file) {
 	return r;
 }
 
+// A process this user may not signal or open still counts as alive (EPERM, ERROR_ACCESS_DENIED).
 bool process_alive(std::uint32_t pid) {
 #ifdef _WIN32
 	HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
@@ -192,6 +197,9 @@ void make_private_dir(const fs::path& dir) {
 }
 
 #ifdef __APPLE__
+// The account's home from the password database. A full App Sandbox host sets $HOME to its container,
+// and every plugin of one user must find the same directory. A precaution: spike 01 saw no $HOME
+// redirect (architecture section 5).
 fs::path account_home() {
 	long size = sysconf(_SC_GETPW_R_SIZE_MAX);
 	std::string buf(size > 0 ? static_cast<std::size_t>(size) : 16384, '\0');
