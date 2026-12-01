@@ -149,7 +149,7 @@ private:
 struct MeasureProgress {
     WindowId window{};
     std::int64_t samples_done = 0;     // Hub::progress estimates it from the wall clock since the arm
-    std::int64_t samples_needed = 0;   // length_samples plus fft_n
+    std::int64_t samples_needed = 0;   // length_samples plus Analyzer::settle_samples at the window's rate
     std::int32_t tracks_reported = 0;
     std::int32_t tracks_expected = 0;
 };

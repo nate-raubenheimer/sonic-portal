@@ -8,6 +8,7 @@
 #include <utility>
 #include <variant>
 #include <nlohmann/json.hpp>
+#include "sp/analyzer.h"
 #include "sp/discovery_rules.h"
 #include "sp/wire_codec.h"
 
@@ -266,11 +267,13 @@ bool Hub::latencies_agree(const OpenWindow& w) const {
 }
 
 // Samples heard so far, estimated from the wall clock since the arm, and the reporters heard from.
-// needed is one window plus one band frame (fft_n), as architecture section 6 times a measurement.
+// needed is one window plus one band frame, as architecture section 6 times a measurement. The band
+// frame is the tracks' Analyzer's at the window's rate, which grows with the rate, not spec.fft_n.
 std::optional<MeasureProgress> Hub::progress(Millis now) const {
     if (!window_) return std::nullopt;
     const OpenWindow& w = *window_;
-    const std::int64_t needed = w.spec.length_samples + w.spec.fft_n;
+    const std::int64_t needed =
+        w.spec.length_samples + static_cast<std::int64_t>(Analyzer::settle_samples(w.spec.sample_rate));
     const std::int64_t heard =
         std::llround(static_cast<double>(now.v - w.armed_at.v) * w.spec.sample_rate / 1000.0) - w.lead_in;
     return MeasureProgress{w.spec.id, std::clamp<std::int64_t>(heard, 0, needed), needed,
