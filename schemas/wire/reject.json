@@ -25,7 +25,8 @@
         "session_mismatch",
         "duplicate_track",
         "hub_shutting_down",
-        "malformed"
+        "malformed",
+        "track_id_taken"
       ]
     },
     "message": {
