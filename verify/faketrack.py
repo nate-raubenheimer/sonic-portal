@@ -12,6 +12,10 @@ settles it. --report-after-s replaces that wait. The result carries the metrics 
 file, a JSON object with the window_result fields "metrics", "frames" and "cells_f32le_b64". Track i
 replays the i-th --replay file, wrapping round. A window_cancel drops the pending result.
 
+It stands in for SP Track wherever no DAW runs: verify/scenarios/hub_registry.py, mcp_status.py,
+mcp_measure.py and verify/mcp_latency.py start it against sp-hubd. track_state starts from
+schemas/examples/wire.track_state.json, so the fake always sends a schema-valid state.
+
 usage:
   faketrack.py --port <port> (--token <hex> | --token-file <path>) [--count N] [--name <prefix>] [--uid <uuid>]
                [--level-db <dB>] [--role track|group|master] [--latency <samples>]
@@ -35,7 +39,7 @@ def emit(**fields) -> None:
     print(json.dumps(fields), flush=True)
 
 
-SETTLE_MARGIN_S = 1.0   # LoopConfig::settle_margin: a window starts this long after the hub plans it
+SETTLE_MARGIN_S = 1.0   # LoopConfig::settle_margin (core/include/sp/loop.h): a window starts this long after the hub plans it
 
 
 class Track:
@@ -105,7 +109,8 @@ class Track:
         self.pending = None
         self.send("window_result", re=arm_id, window=window, metrics=self.replay["metrics"],
                   frames=self.replay["frames"], cells_f32le_b64=self.replay["cells_f32le_b64"], silent=False)
-        emit(ev="reported", i=self.index, window=window, t=time.clock_gettime(time.CLOCK_MONOTONIC))   # one clock for every process
+        # CLOCK_MONOTONIC is system-wide, so mcp_measure.py can subtract this from its own reading of it.
+        emit(ev="reported", i=self.index, window=window, t=time.clock_gettime(time.CLOCK_MONOTONIC))
 
     def on_readable(self) -> bool:
         """Handles what arrived. False once the hub closed the connection."""

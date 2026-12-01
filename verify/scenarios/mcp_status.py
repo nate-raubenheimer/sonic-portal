@@ -18,6 +18,13 @@ Both need the network and Claude Code needs a login, so ctest runs the scenario 
 
 Evidence goes to verify/runs/mcp_status/<UTC time>/, or under $SP_VERIFY_RUNS. Exits 1 on any failed check.
 
+Host: none. The tracks are verify/faketrack.py processes. ctest runs it as mcp.live
+(tools/sp-hubd/CMakeLists.txt). By hand, from the repo root:
+
+  python3 verify/scenarios/mcp_status.py --hubd build/tools/sp-hubd/sp-hubd [--clients]
+
+The client config comes from verify/mcp/config.json.tmpl. It is plain JSON, so it carries no comment.
+
 usage: mcp_status.py --hubd <path to sp-hubd> [--clients]
 """
 from __future__ import annotations
@@ -134,6 +141,7 @@ def claude_check(port: int, token: str, run_dir: str, hub: Proc, expected: dict)
     out = subprocess.run(argv, capture_output=True, text=True, timeout=300, cwd=run_dir)
     with open(os.path.join(run_dir, "claude.txt"), "w") as f:
         f.write(f"$ {' '.join(argv)}\n\n{out.stdout}\n--- stderr ---\n{out.stderr}")
+    # A model may write a negative number with U+2212 MINUS SIGN, which the number regex would miss.
     reply = out.stdout.replace("−", "-")
     numbers = {float(n) for n in re.findall(r"(?<![\w.])[-+]?\d+(?:\.\d+)?", reply)}
     lo, hi = expected["tracks"][0]["reach"]["level_db"]["lo"], expected["tracks"][0]["reach"]["level_db"]["hi"]

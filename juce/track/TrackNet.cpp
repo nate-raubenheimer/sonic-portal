@@ -1,3 +1,4 @@
+// TrackNet: the net thread's loop, identity hand-off and CPU log.
 #include "track/TrackNet.h"
 
 #include <chrono>
@@ -18,6 +19,8 @@ namespace
 
 // A rename reaches the hub within one poll, well inside the 1 s the plan allows.
 constexpr Millis statePoll { 250 };
+// The net_cpu log window. verify/scenarios/track_connect.py idles for one whole window after a
+// reconnect and checks NET_CPU_PCT over it, so a longer window lengthens that scenario.
 constexpr Millis cpuLogEvery { 10000 };
 
 wire::HostFamily familyOf (const juce::AudioProcessor& processor)
@@ -162,6 +165,7 @@ void TrackNet::run()
 		catch (const std::exception& e)
 		{
 			log.write ("net_error", fields ({ { "why", juce::String (e.what()) } }));
+			// One poll's pause, so a failure that repeats every turn cannot spin the thread.
 			std::this_thread::sleep_for (std::chrono::milliseconds (statePoll.v));
 		}
 		catch (...)
