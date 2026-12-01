@@ -132,7 +132,8 @@ struct Trial {
 enum class WaitReason : std::uint8_t { NotPlaying, LoopUnknown, TransportJumped, TrackLostPlayback };
 // Why a trial rolled back. AgentRequested is sp_resolve rollback. Verdict is Regressed or Invalid.
 // AckRefused: a track refused its trial layer. AckTimeout: a trial ack missed LoopConfig::ack_timeout.
-// step() never sets TransportJump: a jump re-arms the verify window instead.
+// TransportJump: when the verify window was due, the tempo or the loop no longer matched the window the
+// baseline heard, so the verdict would compare other music. A seek within the same loop re-arms instead.
 enum class RollbackCause : std::uint8_t { AgentRequested, Verdict, TrackLost, TransportJump, LeaseExpired, UserHold, AckRefused, AckTimeout };
 
 struct Idle {};                                                 // no pass in progress, no baseline
@@ -270,8 +271,10 @@ struct Transition { LoopModel next; std::vector<Effect> effects; };
 // for every ack, or ack_timeout, then enter Ready, or Paused once the iteration cap is reached.
 // A parked call, Apply or Measure, is completed when the loop reaches Idle, Ready, AwaitingDecision,
 // WaitingForPlayback, Paused or Faulted, or at its deadline.
-// In Settling, a seek or tempo change re-arms the verify window. A stop, or looping off, waits in
-// WaitingForPlayback with the trial kept, and playback resumes the verify window.
+// In Settling, a seek re-arms the verify window. A stop, or looping off, waits in WaitingForPlayback
+// with the trial kept, and playback resumes the verify window. A verify window is armed only while the
+// baseline still fits: a tempo other than the one it was measured at, or a loop that no longer fits its
+// window, rolls the trial back as TransportJump and ends in Idle, with no baseline.
 //
 // Interruptions. A lost track rolls back an open trial (Applying, Settling, AwaitingDecision, or
 // WaitingForPlayback with a verify pending) and the rollback waits for the other tracks only. Every

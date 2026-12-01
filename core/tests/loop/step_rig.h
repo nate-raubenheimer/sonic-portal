@@ -63,15 +63,16 @@ inline TrackView view(const char* id, std::uint32_t user_rev = 0) {
 	return TrackView{track_id(id), true, true, Role::Track, UserParams{}, AgentLayer{}, user_rev};
 }
 
-// A loop in Ready with a baseline of mix(), measured over `loops` loops, at fake time 5 s.
+// A loop in Ready with a baseline of mix(), measured over `loops` loops while the host plays `transport`,
+// at fake time 5 s.
 struct Rig {
 	Hub hub;
 	std::shared_ptr<const Snapshot> baseline;
 	std::vector<TrackView> views{view(kGuitar), view(kBass)};
 
-	explicit Rig(std::int32_t loops = 1) {
+	explicit Rig(std::int32_t loops = 1, const TransportView& transport = playing()) {
 		hub.send(EvTick{Millis{5'000}});
-		hub.send(EvTransport{playing()});
+		hub.send(EvTransport{transport});
 		hub.send(measure(100, 25'000, loops));
 		baseline = hub.snapshot_of(hub.window(), mix());
 		hub.send(EvSnapshot{baseline});
