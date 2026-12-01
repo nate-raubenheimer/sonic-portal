@@ -1,5 +1,7 @@
 # Contributing
 
+Thank you for helping. This page covers the licence of your contribution, how to set up, and how a pull request gets from your branch to `main`. Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md) and do not open a public issue.
+
 ## Licence of your contribution
 
 The repository is licensed under AGPL-3.0-or-later ([`LICENSE`](LICENSE)). These directories are also offered under MIT:
@@ -19,38 +21,58 @@ Code in an MIT-offered directory never includes a JUCE header or copies JUCE cod
 
 The project uses the [Developer Certificate of Origin](https://developercertificate.org/) (DCO), not a CLA. Add a `Signed-off-by:` line to each commit to certify that you wrote the change or have the right to submit it under the licences above:
 
-```
+```sh
 git commit -s
 ```
 
-## Build and test
+The line uses the name and email in your git config. To sign off the last commit after the fact, run `git commit --amend -s --no-edit`. To sign off every commit on your branch, run `git rebase --signoff main`, then force-push your branch.
 
-You need CMake 3.25 or later, a C++20 compiler, bash and Node (for `npx`, which runs ajv).
+## Set up
 
-```
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
+You need CMake 3.25 or later, a C++20 compiler, bash, Node (for `npx`, which runs ajv), and Python 3. The golden tests also need Python 3.12 and ffmpeg, and skip without them. The plug-ins build on macOS only.
 
-A test that fails when the code takes longer or uses more CPU than a budget gets the ctest label `perf`, as `net.perf` and `hub.perf` do. A busy machine fails these tests, so the CI jobs below run them only on request.
+Follow [Build and test Sonic Portal](docs/tutorials/build-and-test.md) for the exact commands on macOS and Linux and what each one prints. The [docs index](docs/README.md) lists every guide.
 
-To add a module, add a directory. The CMake files glob `core/src/<module>/`, `core/tests/<module>/`, `core/bench/<module>/` and `core/tools/<tool>/`, so you do not edit them. See [File ownership](docs/plan/m1.md#file-ownership).
+## Find something to work on
 
-## Run CI on your Mac
+Open issues are the work list. The [M1 plan](docs/plan/m1.md) gives the order the remaining parts land in and which files each part owns. Before you start a large change, comment on its issue or open one, so two people do not build the same thing.
 
-GitHub Actions is off for this repository. `ci/local.sh` runs the CI jobs on your Mac and prints a pass or fail row per job:
+## Make a change
 
-```
-ci/local.sh                    # core-macos and core-linux, and the plug-in jobs when the change touches them
-ci/local.sh --jobs core-linux  # only the jobs you name
-ci/local.sh --post             # also set a local/<job> commit status on HEAD
-ci/local.sh --perf             # only the perf tests, natively and on Linux
-```
+1. Fork the repository and create a branch from `main`.
+2. Keep one change per pull request. A pull request that also refactors nearby code is harder to review and to revert.
+3. Match the style of the files you edit. The build compiles this repository's code with `-Wall -Wextra -Werror`, or `/W4 /WX` on MSVC.
+4. Add or update tests for the behaviour you change. See [Add a test](docs/how-to/add-a-test.md).
+5. Update the docs that describe what you changed. Do not edit [`docs/architecture/README.md`](docs/architecture/README.md) in a feature pull request. If your change departs from the design, describe the departure under `## Tradeoffs` in the pull request body.
 
-- `core-linux` runs in an Ubuntu container on colima, so it needs `colima` and `docker`.
-- `--post` needs a clean tree and a HEAD that you have pushed.
-- The core jobs leave out the `perf` tests. Run `--perf` on an idle machine. Its statuses, `local/perf-macos` and `local/perf-linux`, end with the load average.
-- Runs from several worktrees wait for each other where they share colima, the installed plug-ins or the CPU. A waiting run prints the pid, branch and worktree it waits for. It gives up after `SP_LOCAL_LOCK_TIMEOUT` seconds (default 3600).
+To add a module, add a directory. The CMake files glob `core/src/<module>/`, `core/tests/<module>/`, `core/bench/<module>/`, and `core/tools/<tool>/`, so you do not edit them. See [the repository layout](docs/reference/repo-layout.md#how-the-build-finds-code).
 
-The comment at the top of [`ci/local.sh`](ci/local.sh) lists the jobs.
+## Title the pull request
+
+Use `type(scope): subject`, in the imperative and in lower case:
+
+- `type` is one of `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, or `chore`.
+- `scope` is the module or area you changed, such as `hub`, `track`, `loop`, `net`, `mcp`, `schemas`, `verify`, or `ci`.
+
+For example, `fix(net): skip a port held on all addresses on macOS`. Commit messages follow the same form.
+
+## Write the pull request body
+
+The [pull request template](.github/PULL_REQUEST_TEMPLATE.md) has the sections: `Why`, `What changed`, and `Verification`. Add `Scope`, `Tradeoffs`, or `Blast Radius` when they apply. Put long logs and tables in a comment or a linked file, not in the body.
+
+Some changes need the maintainer's review before merge, because a person or an agent sees them: plug-in windows, DAW-visible parameters, plug-in identity, and MCP tool lists, descriptions, replies, and prompts. SP Track's parameter IDs are permanent once a project saves them. See [SP Track parameters](docs/reference/sp-track-parameters.md).
+
+## How a pull request is verified
+
+GitHub Actions runs only when a maintainer starts it by hand, and it does not run on pull requests. A maintainer verifies each pull request on a Mac with `ci/local.sh --post`, which sets one `local/<job>` commit status per job. Only someone with write access can post those statuses, so a contributor from a fork cannot.
+
+Before you open the pull request, run the checks yourself and paste the result into the `Verification` section:
+
+- On macOS, run `ci/local.sh` and paste the table it prints. See [Run CI on your Mac](docs/how-to/run-local-ci.md).
+- On Linux, run the build and `ctest --test-dir build --output-on-failure -LE perf`, and paste the summary line, such as `100% tests passed, 0 tests failed out of 48`.
+- If you changed the audio thread, also run `ci/local.sh --jobs plugins-macos,rtsan-macos` on macOS. If you changed a plug-in's behaviour in a DAW, run the matching REAPER scenario and paste its pass table. See [Run a verification scenario in REAPER](docs/how-to/run-a-reaper-scenario.md).
+- If you changed a time or CPU budget, or code a `perf` test covers, run `ci/local.sh --perf` on an idle machine and paste the rows.
+
+A maintainer then checks out your pull request, runs `ci/local.sh --post` at its head, and merges when every `local/<job>` status is green. If you push again, the maintainer runs it again on the new head.
+
+No machine verifies Windows yet. The Windows build is tracked in [issue #51](https://github.com/nate-raubenheimer/sonic-portal/issues/51).
