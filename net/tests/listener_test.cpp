@@ -1,3 +1,5 @@
+// Listener::bind_first_free: moving past taken ports, failing when all are taken, and rebinding a port
+// whose connections are in TIME_WAIT. Part of test-net (net.unit). Ports come from test_ports.h.
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <optional>

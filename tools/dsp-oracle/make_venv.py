@@ -1,6 +1,8 @@
 """Creates the venv that runs the oracle. Does nothing when the venv already has this requirements.txt.
 
 Run: python3 make_venv.py VENV_DIR
+ctest runs it as golden.venv (core/tests/golden/tests.cmake) before golden.oracle and golden.export.
+The copy of requirements.txt in VENV_DIR is the stamp that says the venv is current.
 """
 import os
 import shutil

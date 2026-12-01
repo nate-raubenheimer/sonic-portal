@@ -10,11 +10,12 @@
 // every block. Booleans such as bypass stay put. The move happens outside the timed region, the way a
 // host wrapper writes parameters before it calls processBlock. "automated" counts the parameters moved.
 //
-// A processor that takes hub commands (sp::AgentInbox) also gets a new agent layer before every block:
-// a trial of +1 dB, then -1 dB, level, each with a new trial id and layer_rev and a 50 ms ramp, so the
-// agent ramp restarts on every block too. That also happens outside the timed region, where the net
-// thread does it. "layers" counts the trials sent. bench/ab.sh builds this harness over a base checkout
-// that may predate sp/track_model.h, and there it compiles to "layers":0.
+// A processor that takes hub commands (sp::AgentInbox) also gets a new agent layer before every block
+// outside a cycle's quiet stretch (see below): a level trial of +1 dB, then -1 dB, each with a new trial
+// id and layer_rev and a 50 ms ramp, so the agent ramp restarts on those blocks too. That also happens
+// outside the timed region, where the net thread does it. "layers" counts the trials sent. bench/ab.sh
+// builds this harness over a base checkout that may predate sp/track_model.h, and there it compiles to
+// "layers":0.
 //
 // The host plays: a playhead gives each block its timeline position. The run is cut into cycles of a
 // quiet stretch, with no new agent layer, then a 1 s window and the band frame that settles it. A
@@ -26,6 +27,9 @@
 // the same quiet stretches, and both read 0.
 //
 //   rt_bench_<plugin> [--blocks N] [--warmup N] [--processor plugin|alloc]
+//
+// --blocks is the timed blocks per config (default 20000) and --warmup the untimed ones before them
+// (default 1000). ctest runs bench.<plugin> with --blocks 2000 (bench/CMakeLists.txt).
 //
 // --processor alloc swaps in a test processor that allocates on every block, to prove the counter and
 // the RTSan build catch it.

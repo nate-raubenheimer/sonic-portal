@@ -1,4 +1,5 @@
-// Hub-side CPU cost of the poll loop: receiving a burst of window results, and idling.
+// Hub-side CPU cost of the poll loop: receiving a burst of window results, and idling. Tagged [perf],
+// so ctest runs it as net.perf, never in net.unit.
 // Both read the CPU time of the loop's own thread, so the client thread and poll waits are not counted.
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -56,7 +57,8 @@ TEST_CASE("The loop receives 32 concurrent 45 kB lines in under 20 ms of CPU and
 			};
 			// The limit applies to the loop alone: with nothing due, a caller passes a long timeout.
 			double own = idle_share(sp::Millis{1000});
-			// The hub also wakes every 50 ms to read the transport. That cost is P24's hub-thread budget.
+			// The hub also wakes every 50 ms to read the transport. That cost falls under the hub-thread
+			// budget of #34 (P24), so it is printed, not checked.
 			double hub_cadence = idle_share(sp::Millis{50});
 			std::printf("perf idle: %.4f%% of one core at 1 s turns (limit 0.1%%), %.4f%% at 50 ms turns, "
 			            "%zu connections open\n", own * 100.0, hub_cadence * 100.0, loop.connection_count());

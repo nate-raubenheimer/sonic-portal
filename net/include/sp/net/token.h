@@ -11,14 +11,18 @@ namespace sp::net {
 // to ~/.config, because $XDG_RUNTIME_DIR is cleared at logout. Throws std::runtime_error with no home.
 std::filesystem::path user_token_path();
 
+// The file-backed ports::TokenFile. It caches nothing, so any thread may call it, and several processes
+// may share one file.
 class FileToken final : public ports::TokenFile {
 public:
+	// `file` is usually user_token_path(). Nothing touches the disk until the first call.
 	explicit FileToken(std::filesystem::path file);
 
 	// Reads the file on every call, so a replaced or purged file is picked up. When it is missing, writes
 	// a new token to a 0600 temp file opened with O_EXCL and hard-links it into place, so concurrent
-	// creators end with one token and no reader sees a partial file. Throws std::system_error when the
-	// file cannot be created or read, or holds anything but a token.
+	// creators end with one token and no reader sees a partial file. On Windows the file gets no
+	// user-only ACL yet (#51). Throws std::system_error, usually std::filesystem::filesystem_error,
+	// when the file cannot be created or read, or holds anything but a token.
 	std::string read_or_create() override;
 
 private:

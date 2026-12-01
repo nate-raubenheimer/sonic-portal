@@ -1,4 +1,5 @@
 """Writes the golden fixtures that the C++ Analyzer must match: one entry per PASS row of results.txt.
+ctest runs it as golden.export (core/tests/golden/tests.cmake), and the golden tests read its output.
 
 Run: .venv/bin/python export_golden.py OUT_DIR      (exit code 1 if a fixture does not hold)
 

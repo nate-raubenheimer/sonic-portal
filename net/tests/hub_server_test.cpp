@@ -1,4 +1,6 @@
 // HubServer over real loopback sockets, with the real token file and discovery store in a temp directory.
+// Part of test-net (net.unit). The hub's discovery record must name a port in 47900..47909, so the
+// server binds that range, not the test_ports.h block.
 #include <catch2/catch_test_macros.hpp>
 #include <atomic>
 #include <chrono>

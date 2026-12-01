@@ -26,6 +26,8 @@ inline Native native(SocketHandle h) { return static_cast<Native>(h); }
 inline int error_code() { return WSAGetLastError(); }
 inline bool would_block(int e) { return e == WSAEWOULDBLOCK; }
 inline bool connect_pending(int e) { return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS; }
+// Winsock needs WSAStartup before the first socket. A function-local static runs it once, thread-safely,
+// and cleans up at exit.
 inline void start() {
 	struct Wsa {
 		Wsa() { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); }
@@ -37,6 +39,7 @@ inline void start() {
 using Native = int;
 inline Native native(SocketHandle h) { return static_cast<Native>(h); }
 inline int error_code() { return errno; }
+// EINTR counts as would-block: the caller goes back to poll, which reports the socket again.
 inline bool would_block(int e) { return e == EWOULDBLOCK || e == EAGAIN || e == EINTR; }
 inline bool connect_pending(int e) { return e == EINPROGRESS || e == EINTR; }
 inline void start() {}
@@ -118,6 +121,7 @@ inline int connect_loopback(SocketHandle h, int port) {
 	return connect_pending(e) ? 0 : e;
 }
 
+// The port a socket is bound to, or 0 on failure.
 inline int local_port(SocketHandle h) {
 	sockaddr_in a{};
 	socklen_t len = sizeof a;
@@ -133,6 +137,7 @@ inline int socket_error(SocketHandle h) {
 	return e;
 }
 
+// The next pending connection on a non-blocking listener, or kNoSocket when none is waiting.
 inline SocketHandle accept_one(SocketHandle listener) {
 	Native s = ::accept(native(listener), nullptr, nullptr);
 #ifdef _WIN32
@@ -145,7 +150,9 @@ inline SocketHandle accept_one(SocketHandle listener) {
 	return h;
 }
 
-// Bytes sent or received, or -1 with error_code() set. recv_some returns 0 at end of stream.
+// Bytes sent or received, or -1 with error_code() set. recv_some returns 0 at end of stream. Winsock
+// takes an int length, so one call moves at most 1 GiB. MSG_NOSIGNAL is Linux's per-call form of
+// SO_NOSIGPIPE.
 inline std::ptrdiff_t send_some(SocketHandle h, const char* data, std::size_t n) {
 #ifdef _WIN32
 	return ::send(native(h), data, static_cast<int>(n > 0x40000000 ? 0x40000000 : n), 0);
