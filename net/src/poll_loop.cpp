@@ -1,3 +1,4 @@
+// PollLoop: one poll() over every socket, with each connection's state in a std::variant.
 #include "sp/net/poll_loop.h"
 #include <algorithm>
 #include <climits>
@@ -17,6 +18,7 @@ struct Closing {};       // flushing a final response, then closes
 using State = std::variant<Pending, Connecting, Lines, HttpReading, HttpWaiting, Closing>;
 
 constexpr std::size_t kReadChunk = std::size_t{64} << 10;
+// At most 16 reads (1 MiB) per connection per turn, so one fast sender cannot starve the others.
 constexpr int kReadsPerTurn = 16;
 
 } // namespace
@@ -40,6 +42,8 @@ struct PollLoop::Conn {
 	}
 };
 
+// The wake socket is a UDP socket connected to itself. WSAPoll accepts only sockets, so a pipe would
+// not work on Windows.
 PollLoop::PollLoop(Handler& handler) : handler_(handler), read_buf_(kReadChunk) {
 	wake_ = os::open_socket(SOCK_DGRAM);
 	if (wake_ == kNoSocket) return;
@@ -112,6 +116,7 @@ void PollLoop::run_once(Millis timeout) {
 		watch(conn->socket, events, id);
 	}
 
+	// A queued on_closed, such as from a connect() that failed at once, is delivered without waiting.
 	int wait_ms = closed_.empty() ? static_cast<int>(std::clamp<std::int64_t>(timeout.v, 0, INT_MAX)) : 0;
 	if (os::poll_sockets(fds.data(), fds.size(), wait_ms) > 0) {
 		std::size_t i = 0;
@@ -139,6 +144,8 @@ void PollLoop::run_once(Millis timeout) {
 		}
 	}
 
+	// on_closed runs after every socket is handled, and a callback may close more connections, so
+	// deliver in batches until none are left.
 	while (!closed_.empty()) {
 		auto batch = std::move(closed_);
 		closed_.clear();
@@ -246,6 +253,7 @@ void PollLoop::flush(ConnId c) {
 		conn->sent = 0;
 		if (std::holds_alternative<Closing>(conn->state)) conns_.erase(c.v);
 	} else if (conn->sent > kReadChunk && conn->sent > conn->out.size() / 2) {
+		// Drop the sent prefix only once it is large, so a slow reader does not cost a copy per send.
 		conn->out.erase(0, conn->sent);
 		conn->sent = 0;
 	}

@@ -196,6 +196,7 @@ core_linux() { # <ctest args>
 	# profile refuses that call whatever the capabilities, so the container runs without the seccomp
 	# filter. It keeps the default capabilities and is not privileged.
 	# Under the lock, a container labelled sp-local is left by a run that was killed, so remove it.
+	# The sp-local-npm volume keeps npm's cache, so npx does not download ajv again on every run.
 	docker ps -q --filter label=sp-local | xargs docker rm -f > /dev/null 2>&1
 	docker run --rm --label sp-local --security-opt seccomp=unconfined -v "$root:$root" -w "$root" -v sp-local-npm:/root/.npm sp-local-linux bash -ec "
 		cmake -S . -B $out/core-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=OFF
@@ -229,6 +230,7 @@ job_plugins_macos() {
 	for name in "SP Track" "SP Master"; do
 		"$pluginval" --strictness-level 5 --skip-gui-tests --validate "$HOME/Library/Audio/Plug-Ins/VST3/$name.vst3" || return 1
 	done
+	# The AU registry caches components. Killing it makes auval see the bundles this build just installed.
 	killall -9 AudioComponentRegistrar 2> /dev/null || true
 	for code in Trck Mstr; do
 		auval -v aufx "$code" Sonp | tee "$out/logs/auval-$code.txt"

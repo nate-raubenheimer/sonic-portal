@@ -1,4 +1,6 @@
-"""Telemetry metric definitions for spike #5. Throwaway prototype; the real version is C++.
+"""Telemetry metric definitions from spike 05 (docs/spikes/05-telemetry-dsp.md), kept as the reference
+oracle for the C++ Analyzer. run_all.py, export_golden.py and some verify/ scenarios import it. It is
+never run on its own and never ships.
 
 Signals are float arrays shaped (samples, channels), full scale = 1.0.
 Every metric takes the whole snapshot window and returns one number.

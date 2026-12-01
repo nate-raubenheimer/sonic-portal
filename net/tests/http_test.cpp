@@ -1,3 +1,5 @@
+// HttpParser, refuse() and the HTTP side of PollLoop: first-byte routing, refusals, 401 and late
+// responses. Part of test-net (net.unit). Ports come from test_ports.h.
 #include <catch2/catch_test_macros.hpp>
 #include <string>
 #include "sp/net/http.h"

@@ -278,7 +278,7 @@ TEST_CASE("a track finds its hub through discovery, says hello, and reports its 
 }
 
 TEST_CASE("backoff starts at 250 ms, doubles to 2 s, and only ever shortens with jitter", "[track_client]") {
-	Rig rig;   // discovery lists no hub, so every attempt ends in Wait
+	Rig rig;   // discovery lists no hub, so every attempt ends in Searching
 	rig.client.turn(Millis{0});   // the first attempt starts at once
 	rig.advance(8000);
 	const auto& at = rig.discovery.reads;
