@@ -401,6 +401,119 @@ TEST_CASE("a lost track, another loop or another tempo while paused drops the ba
 	CHECK(std::holds_alternative<Idle>(rig.hub.model.state));
 }
 
+// ---- the loop or tempo changes under an open trial ----
+
+namespace {
+
+// Feeds each event in turn and returns every effect they produced, in order.
+std::vector<Effect> send_all(Rig& rig, const std::vector<Event>& events) {
+	std::vector<Effect> all;
+	for (const auto& ev : events) {
+		rig.hub.send(ev);
+		all.insert(all.end(), rig.hub.fx.begin(), rig.hub.fx.end());
+	}
+	return all;
+}
+
+// The trial rolls back, as transport_jump, with no verify window armed. The baseline heard other music,
+// so the loop ends in Idle and asks for a fresh measurement.
+void rolls_back_to_idle(Rig& rig, const std::vector<Effect>& fx) {
+	const auto* rolling = std::get_if<RollingBack>(&rig.hub.model.state);
+	REQUIRE(rolling);
+	CHECK(rolling->cause == RollbackCause::TransportJump);
+	CHECK(rolling->awaiting == std::vector<TrackId>{track_id(kGuitar), track_id(kBass)});
+	CHECK(same(sent(fx), {{kGuitar, LayerOp::Rollback, 1, 0.0}, {kBass, LayerOp::Rollback, 1, 0.0}}));
+	CHECK(armed(fx).empty());
+
+	rig.ack_all(LayerOp::Rollback);
+	REQUIRE(std::holds_alternative<Idle>(rig.hub.model.state));
+	REQUIRE(rig.hub.model.last_trial);
+	CHECK(rig.hub.model.last_trial->outcome == TrialOutcome::RolledBack);
+	CHECK(rig.hub.model.last_trial->cause == RollbackCause::TransportJump);
+	CHECK(next_action(rig.hub.model) == NextAction::CallMeasure);
+}
+
+} // namespace
+
+TEST_CASE("a verify waiting for playback rolls back when the loop or tempo no longer fits the baseline",
+          "[edge:WaitingForPlayback->RollingBack][edge:RollingBack->Idle]") {
+	Rig rig;
+	rig.hub.send(rig.apply(1));
+	rig.hub.send(EvTransport{stopped()});
+	rig.ack_all(LayerOp::Trial);
+	REQUIRE(std::get<WaitingForPlayback>(rig.hub.model.state).resume_verify);
+
+	std::vector<Effect> fx;
+	SECTION("loop moved while stopped") {
+		fx = send_all(rig, {EvTransport{playing_loop(kLoopSamples, 2 * kLoopSamples, kLoopSamples)}});
+	}
+	SECTION("loop resized while stopped") { fx = send_all(rig, {EvTransport{playing_loop(0, 2 * kLoopSamples)}}); }
+	SECTION("tempo changed while stopped, then play") {
+		TransportView t = stopped();
+		t.tempo_bpm = 100.0;
+		fx = send_all(rig, {EvTransport{t}, EvTransport{playing_at_tempo(100.0)}});
+	}
+	SECTION("tempo changed as playback resumes") { fx = send_all(rig, {EvTransport{playing_at_tempo(100.0)}}); }
+
+	rolls_back_to_idle(rig, fx);
+}
+
+TEST_CASE("a verify waiting for playback resumes on the same loop and tempo, wherever the playhead restarts",
+          "[edge:WaitingForPlayback->Settling]") {
+	Rig rig;
+	rig.hub.send(rig.apply(1));
+	rig.hub.send(EvTransport{stopped()});
+	rig.ack_all(LayerOp::Trial);
+	REQUIRE(std::get<WaitingForPlayback>(rig.hub.model.state).resume_verify);
+
+	rig.hub.send(EvTransport{loop_off(500'000)});
+	REQUIRE(std::holds_alternative<WaitingForPlayback>(rig.hub.model.state));
+	rig.hub.send(EvTransport{playing(200'000, 1)});
+	REQUIRE(std::holds_alternative<Settling>(rig.hub.model.state));
+	CHECK(armed(rig.hub.fx) == std::vector<std::uint64_t>{2});
+	rig.verify(-3.0);
+	CHECK(std::holds_alternative<Committing>(rig.hub.model.state));
+}
+
+TEST_CASE("a baseline measured at 90 bpm survives a stop and verifies at 90 bpm", "[edge:Applying->Settling]") {
+	Rig rig(1, playing_at_tempo(90.0));
+	TransportView stopped_at_90 = stopped();
+	stopped_at_90.tempo_bpm = 90.0;
+	rig.hub.send(EvTransport{stopped_at_90});
+	rig.hub.send(EvTransport{playing_at_tempo(90.0)});
+	REQUIRE(std::holds_alternative<Ready>(rig.hub.model.state));
+	rig.settle();
+	rig.verify(-3.0);
+	CHECK(std::holds_alternative<Committing>(rig.hub.model.state));
+}
+
+TEST_CASE("a trial whose loop or tempo changed before its acks came in rolls back instead of verifying",
+          "[edge:Applying->RollingBack]") {
+	Rig rig;
+	rig.hub.send(rig.apply(1));
+	SECTION("tempo") { rig.hub.send(EvTransport{playing_at_tempo(100.0)}); }
+	SECTION("loop moved") { rig.hub.send(EvTransport{playing_loop(kLoopSamples, 2 * kLoopSamples, kLoopSamples)}); }
+	REQUIRE(std::holds_alternative<Applying>(rig.hub.model.state));
+
+	rig.hub.send(ack(kGuitar, 1, LayerOp::Trial));
+	rolls_back_to_idle(rig, send_all(rig, {ack(kBass, 1, LayerOp::Trial)}));
+}
+
+TEST_CASE("a tempo change or a jump into another loop mid-verify rolls back instead of re-arming",
+          "[edge:Settling->RollingBack]") {
+	Rig rig;
+	rig.settle();
+	const WindowId window = rig.verify_window().id;
+	TransportView t;
+	SECTION("tempo") { t = playing_at_tempo(100.0); }
+	SECTION("loop moved") { t = playing_loop(kLoopSamples, 2 * kLoopSamples, kLoopSamples); }
+	t.jump_epoch = 1;
+
+	const auto fx = send_all(rig, {EvTransport{t}});
+	CHECK(cancelled(fx) == std::vector<std::uint64_t>{window.v});
+	rolls_back_to_idle(rig, fx);
+}
+
 // ---- a transport change in Ready ----
 
 TEST_CASE("another tempo or another loop in Ready returns to Idle", "[edge:Ready->Idle]") {

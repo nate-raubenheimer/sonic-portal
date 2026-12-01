@@ -253,6 +253,18 @@ TEST_CASE("A second hello with a live uid gets duplicate_track and the first tra
     CHECK(r.hub.tracks()[0].conn == ConnId{1});
 }
 
+TEST_CASE("A hello whose uid differs but whose track_id is taken is refused, so every registered track_id names one track") {
+    Rig r;
+    TrackUid first = uid(1), second = uid(1);
+    second.u.bytes[15] = 2;   // same first 3 bytes, so the same TrackId::from_uid
+    REQUIRE(std::holds_alternative<Welcome>(r.say_hello(1, hello(first)).body));
+    CHECK(reject_code(r.say_hello(2, hello(second))) == RejectCode::TrackIdTaken);
+    CHECK(r.closed(2));
+    CHECK_FALSE(r.closed(1));
+    REQUIRE(r.hub.tracks().size() == 1);
+    CHECK(r.hub.tracks()[0].hello.uid == first);
+}
+
 TEST_CASE("Two hellos with one uid in the same turn: the first is welcomed, the second is a duplicate") {
     Rig r;
     r.hub.on_line(ConnId{1}, line(hello(uid(1))));
