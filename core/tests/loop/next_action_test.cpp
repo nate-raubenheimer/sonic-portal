@@ -1,4 +1,5 @@
-// Each test is one row of the next_action table in docs/architecture/README.md section 6, in order.
+// next_action() (sp/loop.h). Each test is one row of the next_action table in docs/architecture/README.md
+// section 6, in order. Added with P12, issue #22.
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
 #include <string>

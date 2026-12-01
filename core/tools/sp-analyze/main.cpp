@@ -25,12 +25,14 @@ struct Wav {
     std::vector<float> left, right;
 };
 
+// The little-endian unsigned integer in the `bytes` bytes at p.
 std::uint32_t le(const unsigned char* p, int bytes) {
     std::uint32_t v = 0;
     for (int i = bytes - 1; i >= 0; --i) v = (v << 8) | p[i];
     return v;
 }
 
+// One sample at p as a float, full scale 1.0.
 float sample(const unsigned char* p, bool is_float, int bits) {
     if (is_float && bits == 32) {
         float f;
@@ -67,18 +69,20 @@ std::optional<Wav> read_wav(const std::string& path, std::string& error) {
     for (std::size_t at = 12; at + 8 <= b.size();) {
         const std::size_t size = le(&b[at + 4], 4);
         const unsigned char* body = &b[at + 8];
+        // A chunk cut short by the end of the file reads what is there.
         const std::size_t avail = std::min(size, b.size() - at - 8);
         if (std::memcmp(&b[at], "fmt ", 4) == 0 && avail >= 16) {
             format = static_cast<int>(le(body, 2));
             channels = static_cast<int>(le(body + 2, 2));
             rate = le(body + 4, 4);
             bits = static_cast<int>(le(body + 14, 2));
-            if (format == 0xFFFE && avail >= 26) format = static_cast<int>(le(body + 24, 2)); // WAVE_FORMAT_EXTENSIBLE
+            // WAVE_FORMAT_EXTENSIBLE: the real format code is the first 2 bytes of the SubFormat GUID.
+            if (format == 0xFFFE && avail >= 26) format = static_cast<int>(le(body + 24, 2));
         } else if (std::memcmp(&b[at], "data", 4) == 0) {
             data = body;
             data_size = avail;
         }
-        at += 8 + size + (size & 1);
+        at += 8 + size + (size & 1);    // RIFF pads an odd-sized chunk to an even length
     }
     const bool is_float = format == 3;
     const bool supported = (format == 1 && (bits == 16 || bits == 24 || bits == 32)) ||

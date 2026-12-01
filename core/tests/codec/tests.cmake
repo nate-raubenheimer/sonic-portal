@@ -1,4 +1,5 @@
-# The codec tests read the schema examples and write what they serialized from each one to codec_out/
+# Registers the wire and MCP codec tests: P10 (issue #20) and P11 (issue #21). test-codec reads the
+# schema examples and writes what it serialized from each one to codec_out/.
 set(schemas_dir ${PROJECT_SOURCE_DIR}/schemas)
 set(codec_out ${CMAKE_CURRENT_BINARY_DIR}/codec_out)
 target_compile_definitions(test-codec PRIVATE SP_SCHEMAS_DIR="${schemas_dir}" SP_CODEC_OUT_DIR="${codec_out}")

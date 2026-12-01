@@ -1,3 +1,5 @@
+// Implements TruePeak from sp/analyzer.h: 4x oversampling through spike #5's flat4 FIR
+// (docs/spikes/05-telemetry-dsp.md, True peak), as true_peak_db in tools/dsp-oracle/dsp.py.
 #include <algorithm>
 #include <cmath>
 #include "sp/analyzer.h"
@@ -46,6 +48,7 @@ constexpr Polyphase kFilter = make_polyphase();
 } // namespace
 
 float TruePeak::Channel::push(float x) noexcept {
+    // pos moves down, so w[j] below is the input j samples ago.
     pos = pos == 0 ? kTaps - 1 : pos - 1;
     history[pos] = history[pos + kTaps] = x;
     const float* w = &history[pos];
@@ -60,6 +63,7 @@ void TruePeak::push(const float* left, const float* right, std::size_t n) noexce
     float peak = peak_;
     for (std::size_t i = 0; i < n; ++i) {
         const float l = left[i], r = right[i];
+        // The sample peak counts too, so the reading is never below it (spike #5).
         peak = std::max(peak, std::max(std::fabs(l), std::fabs(r)));
         peak = std::max(peak, std::max(channels_[0].push(l), channels_[1].push(r)));
     }
@@ -68,6 +72,7 @@ void TruePeak::push(const float* left, const float* right, std::size_t n) noexce
 
 float TruePeak::peak() const noexcept {
     float peak = peak_;
+    // Flushes copies with zeros, so peak() stays const and a later push continues from the real history.
     for (Channel c : channels_) {
         for (int i = 0; i < kTaps - 1; ++i) peak = std::max(peak, c.push(0.0f));
     }

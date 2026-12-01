@@ -28,7 +28,8 @@ using ParsedCall = std::variant<Request, UnknownTool, Invalid>;
 // error. An unknown tool name is the router's -32602.
 ParsedCall parse_call(std::string_view tool, std::string_view arguments);
 
-// The arguments object a client would send. Compact JSON.
+// The arguments object a client would send. Compact JSON. Fields with a schema default are always
+// written, so a MeasureRequest carries wait_s and fresh.
 std::string encode(const StatusRequest& r);
 std::string encode(const MeasureRequest& r);
 std::string encode(const ApplyRequest& r);
@@ -44,6 +45,7 @@ std::string encode(const ResolveResponse& r);
 
 // The CallToolResult: {"content":[{"type":"text","text":<structuredContent as text>}],"structuredContent":{...}}.
 // Clients that read only content see the same JSON as clients that read structuredContent.
+// Instantiated for the four response types.
 template <class Response>
 std::string tool_result(const Response& r);
 
@@ -52,7 +54,8 @@ std::string tool_result(const Response& r);
 // because it would have to match the tool's output schema.
 std::string tool_error(const Invalid& refused, LoopPhase phase, NextAction next);
 
-// Reads a structuredContent object back, refusing what the output schema refuses. For tests and clients.
+// Reads a structuredContent object back, refusing what the output schema refuses, plus any field the
+// response's status does not use, such as a verification on a settling sp_apply. For tests and clients.
 // Instantiated for the four response types.
 template <class Response>
 Parsed<Response> parse_response(std::string_view structured);

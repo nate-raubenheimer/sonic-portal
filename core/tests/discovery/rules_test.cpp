@@ -1,3 +1,5 @@
+// choose_hub and should_standby (sp/discovery_rules.h): one case per binding rule, the picker, the
+// duplicate track and the standby tie-break. Added with P23, issue #33.
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
 #include <string>

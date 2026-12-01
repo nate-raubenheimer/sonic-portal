@@ -1,5 +1,6 @@
 // C2 masking against docs/spikes/05-telemetry-dsp.md. The plain cases build cells by hand. The [.golden] case runs
-// the spike's 12 masking cases through the Analyzer, on the oracle's own signals (export_masking.py).
+// the spike's masking cases (1 to 12 and 8b, then case 1 at -20 dB) through the Analyzer, on the oracle's own
+// signals (export_masking.py). Added with P21, issue #31.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -33,7 +34,7 @@ struct Tracks {
 
 double two_track_overlap(double gap_db) { return 10.0 * std::log10(2.0 / (std::pow(10.0, gap_db / 10.0) + 1.0)); }
 
-// Cells that sum `frames` rows, each given as (cell, power) pairs.
+// A CellMatrix of `frames` rows. Each row lists its non-zero cells as (cell, power) pairs.
 CellMatrix rows(std::size_t frames, const std::vector<std::vector<std::pair<int, float>>>& per_frame) {
     std::vector<float> data(frames * kCells, 0.0f);
     for (std::size_t f = 0; f < frames; ++f)

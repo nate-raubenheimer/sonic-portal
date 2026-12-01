@@ -19,7 +19,7 @@ namespace sp {
 struct ArmedTrack {
     TrackUid uid;                      // matched against TrackWindowResult::track
     TrackStamp stamp;                  // id, user_rev and the agent layer playing at arm time
-    std::string name;
+    std::string name;                  // name, role and group are copied into the snapshot's TrackReading
     Role role = Role::Track;
     std::string group;
 };
@@ -34,7 +34,7 @@ inline constexpr BandArray<int> kCellsInBand{5, 6, 3, 6, 3, 3, 4};
 // One leaf track's cells over the window. Frame t of every track is the same timeline sample.
 struct MaskingTrack {
     TrackId id;
-    const CellMatrix* cells;
+    const CellMatrix* cells;           // not owned. Must outlive the call it is passed to.
 };
 
 // One pair's C2 overlap in each band, over the frames that every track has:
@@ -42,7 +42,7 @@ struct MaskingTrack {
 // -infinity in a band that is not within 30 dB of both tracks' loudest band.
 struct PairOverlap {
     std::size_t a = 0, b = 0;          // indices into the input, a < b
-    BandArray<double> overlap_db{};
+    BandArray<double> overlap_db{};    // <= 0 dB. 0 for two identical tracks alone in the band.
     BandArray<double> a_minus_b_db{};  // a's band level minus b's
 };
 std::vector<PairOverlap> c2_overlaps(std::span<const MaskingTrack> tracks);
@@ -57,7 +57,7 @@ MixCheck mix_check(const BandArray<double>& master_db, std::span<const BandArray
 
 class SnapshotBuilder {
 public:
-    static constexpr std::size_t kKept = 8;
+    static constexpr std::size_t kKept = 8;   // the ring of 8 snapshots in architecture section 2
 
     // masking false leaves every snapshot's masking alerts empty: the host is not known to line up
     // every track's frames on the same timeline sample, so C2 would compare unaligned frames.

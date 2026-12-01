@@ -24,6 +24,7 @@ struct Bad { std::string why; };
 [[noreturn]] inline void bad(std::string why) { throw Bad{std::move(why)}; }
 
 // ---- readers ---------------------------------------------------------------------------------
+// Each takes the key `k` it reads and names it in the Bad it throws, so a refusal says which field.
 
 inline const json& field(const json& o, const char* k) {
     const auto it = o.find(k);
@@ -38,7 +39,8 @@ inline const json& object(const json& o, const char* k) {
 }
 
 // `v` is the value itself. The field readers below look `k` up in an object first. JSON Schema counts
-// 20.0 as an integer, so an integral float is read too, within the range a double holds exactly.
+// 20.0 as an integer, so an integral float is read too, within the range a double holds exactly
+// (2^53).
 template <class Int>
 Int integer_value(const json& v, const char* k, Int lo = std::numeric_limits<Int>::min(),
                   Int hi = std::numeric_limits<Int>::max()) {
@@ -78,6 +80,7 @@ inline double number(const json& o, const char* k, double lo = -std::numeric_lim
     return number_value(field(o, k), k, lo, hi);
 }
 
+// A units.h quantity. Q::make refuses a value outside Q's absolute range.
 template <class Q>
 Q quantity(const json& o, const char* k) {
     if (const auto q = Q::make(number(o, k))) return *q;
@@ -108,12 +111,14 @@ E enumerated(const json& o, const char* k, const std::array<std::string_view, N>
 template <class E, std::size_t N>
 std::string_view name(E e, const std::array<std::string_view, N>& names) { return names[static_cast<std::size_t>(e)]; }
 
+// Wire names both codecs use, in the order of Role and EqBandKind.
 inline constexpr std::array<std::string_view, 4> kRole{"track", "group", "master", "unknown"};
 inline constexpr std::array<std::string_view, 3> kEqBandKind{"low_shelf", "bell", "high_shelf"};
 
 // ---- shared shapes ---------------------------------------------------------------------------
 
-// 8-4-4-4-12 hex, as ajv's "uuid" format. Written lowercase.
+// 8-4-4-4-12 hex, as ajv's "uuid" format. Read in either case, written lowercase. kUuidDashes holds
+// the string index of each dash.
 inline constexpr std::array<std::size_t, 4> kUuidDashes{8, 13, 18, 23};
 
 inline Uid128 uuid(const json& v, const char* k) {
@@ -151,6 +156,7 @@ inline std::string uuid_str(const Uid128& u) {
     return s;
 }
 
+// defs.json BandValues: one entry per band name, each -120..60 dB.
 inline BandArray<double> band_values(const json& o, const char* k) {
     const json& b = object(o, k);
     BandArray<double> out{};
@@ -164,6 +170,7 @@ inline json band_values_json(const BandArray<double>& v) {
     return b;
 }
 
+// defs.json Metrics, ranges included. phase_correlation is null when one channel is silent.
 inline Metrics metrics(const json& o) {
     Metrics m;
     m.lufs = number(o, "lufs", -120, 20);
@@ -204,6 +211,8 @@ inline const json& eq_array(const json& o) {
     return eq;
 }
 
+// defs.json Params. Each band's kind must be the fixed kind of its slot, kEqBandKinds. bypass is not
+// part of Params. The wire codec reads it from track_state.
 inline UserParams user_params(const json& o) {
     UserParams p;
     p.level = quantity<LevelDb>(o, "level_db");
@@ -229,6 +238,8 @@ inline json user_params_json(const UserParams& p) {
     return {{"level_db", p.level.value()}, {"pan", p.pan.value()}, {"width_db", p.width.value()}, {"eq", eq}};
 }
 
+// defs.json AgentOffsets. The schema puts no range on an offset, so neither does this reader. The
+// track bounds a received layer with check_layer() before it plays (architecture section 4).
 inline AgentLayer agent_layer(const json& o) {
     if (!o.is_object()) bad("layer is not an object");
     AgentLayer l;

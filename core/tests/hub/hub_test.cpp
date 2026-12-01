@@ -1,4 +1,6 @@
 // Hub registry and track link, driven through serialized wire lines with a fake TrackLink and a fake clock.
+// One case per reject code, protocol negotiation, binding, ping and link loss, and next_due. Added with
+// P24, issue #34.
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <filesystem>

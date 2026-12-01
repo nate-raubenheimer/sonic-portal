@@ -1,3 +1,4 @@
+// Implements mix_check() from sp/snapshot_builder.h: architecture section 7, pre-fader measurement, point 3.
 #include <algorithm>
 #include <cmath>
 #include "sp/snapshot_builder.h"
@@ -5,9 +6,9 @@
 namespace sp {
 namespace {
 
-constexpr double kSilenceDb = -120.0;
+constexpr double kSilenceDb = -120.0;     // the telemetry's value for silence
 constexpr double kJudgedWithinDb = 30.0;   // a band quieter than this below the loudest holds only noise
-constexpr double kOkWithinDb = 1.5;
+constexpr double kOkWithinDb = 1.5;       // the ok threshold in architecture section 7
 
 double power(double db) { return db <= kSilenceDb ? 0.0 : std::pow(10.0, db / 10.0); }
 double to_db(double p) { return p > 0.0 ? std::max(10.0 * std::log10(p), kSilenceDb) : kSilenceDb; }

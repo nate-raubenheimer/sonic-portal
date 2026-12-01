@@ -1,4 +1,5 @@
 // admit(): every agent move is refused, or clamped into reach() and turned into a trial layer.
+// Added with P09, issue #19.
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -321,7 +322,7 @@ TEST_CASE("every admitted move lies inside reach and every plan passes the track
     w.track(kA).committed = k.committed;
     const auto snap = w.measure();
 
-    // Up to 4 distinct controls in table order: level, pan, width, then gain, freq, q per band.
+    // 4 distinct controls, indexed in table order: level, pan, width, then gain, freq, q per band.
     std::vector<std::size_t> picked;
     while (picked.size() < 4) {
         const auto c = std::uniform_int_distribution<std::size_t>(0, controls.size() - 1)(rng);

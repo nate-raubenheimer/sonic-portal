@@ -1,3 +1,4 @@
+// Implements choose_hub and should_standby from sp/discovery_rules.h.
 #include "sp/discovery_rules.h"
 #include <algorithm>
 #include <iterator>
