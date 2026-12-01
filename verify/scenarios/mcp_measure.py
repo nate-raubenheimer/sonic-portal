@@ -29,7 +29,16 @@ hub logs the thread time it spent on the 33 results (ingest_cpu_ms, parse and sn
 the snapshot it replied (reply_after_snapshot_ms). The scenario also times, from outside, the last fake's result to
 the HTTP reply. Fails if any window's ingest exceeds 30 ms or any reply comes more than 100 ms after the last result.
 
-Evidence goes to verify/runs/mcp_measure/<UTC time>/, or under $SP_VERIFY_RUNS. Exits 1 on any failed check.
+Evidence goes to verify/runs/mcp_measure/<UTC time>/ (<UTC time>-perf/ with --perf), or under $SP_VERIFY_RUNS.
+Exits 1 on any failed check.
+
+Host: none. sp-hubd's --transport, --tempo and --loop-bars flags fake the DAW transport, and
+verify/faketrack.py processes play the tracks. ctest runs the live box without --case1 and --clients as
+measure.live, and the perf box as measure.perf (tools/sp-hubd/CMakeLists.txt). By hand, from the repo root:
+
+  python3 verify/scenarios/mcp_measure.py --hubd build/tools/sp-hubd/sp-hubd [--perf]
+
+For case 1, add --case1 --analyze build/core/sp-analyze --venv build/golden/venv.
 
 usage: mcp_measure.py --hubd <sp-hubd> [--case1 --analyze <sp-analyze> --venv <oracle venv>] [--clients] [--perf]
 """
@@ -58,7 +67,7 @@ ROOT = os.path.dirname(VERIFY)
 ORACLE = os.path.join(ROOT, "tools", "dsp-oracle")
 EXAMPLE = os.path.join(ROOT, "schemas", "examples", "wire.window_result.json")
 PLAY_PROMPT = "Set a loop on the section to balance and press play."
-DESIGN_S = 9.3                 # architecture section 6: sp_measure at 4 bars, 120 bpm
+DESIGN_S = 9.3                 # docs/architecture/README.md section 6: sp_measure at 4 bars, 120 bpm
 CASE1_TRACKS = {"Noise A": "a", "Noise B": "b"}
 
 # Spike #5 masking case 1, made by the oracle's own code in section_masking's order, written as float32 WAV.
@@ -122,6 +131,8 @@ def replay_from_example(path: str) -> None:
 def replay_from_wav(analyze: str, wav: str, path: str) -> dict:
     """sp-analyze's metrics and cells for `wav`, as a replay file. Cells come back on the bands_db scale."""
     out = json.loads(subprocess.run([analyze, "--cells", wav], capture_output=True, text=True, check=True).stdout)
+    # bands_db is AES17 dB, where a full-scale sine reads 0 dB at mean square 0.5. Halving undoes that,
+    # since window_result cells carry mean square.
     powers = [10 ** (db / 10) / 2 for row in out["cells_db"] for db in row]
     metrics = {k: out[k] for k in ("lufs", "true_peak_db", "crest_factor_db", "phase_correlation", "stereo_width_db",
                                    "balance_db", "bands_db", "tonal_db")}
@@ -249,7 +260,7 @@ def claude(run_dir: str, name: str, port: int, token: str, prompt: str) -> tuple
     out = subprocess.run(argv, capture_output=True, text=True, timeout=600, cwd=run_dir)
     with open(os.path.join(run_dir, f"claude-{name}.txt"), "w") as f:
         f.write(f"$ {' '.join(argv)}\n\n{out.stdout}\n--- stderr ---\n{out.stderr}")
-    return out.returncode, out.stdout.replace("−", "-")
+    return out.returncode, out.stdout.replace("−", "-")   # U+2212 MINUS SIGN, which the number regexes would miss
 
 
 def claude_checks(args, run_dir: str, replays: dict[str, str], oracle: dict, stopped: tuple[int, str]) -> list:

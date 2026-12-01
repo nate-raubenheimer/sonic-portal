@@ -8,6 +8,12 @@ overlap is within 0.05 dB of the oracle. gain=0.5 renders stem b 6.02 dB down, w
 alert (-0.34 dB) into case 10's medium one (-3.96 dB), so the overlap follows the render, not the source file.
 
 SP_WT names the checkout whose build/ holds sp-analyze, the golden venv and build/golden/masking (ctest -R golden).
+
+Host: REAPER with no plug-in loaded. Run every variant in one run, because the stem=b checks read the
+stem=a,gain=1.0 render by its directory name. A key=value override renames that directory and fails
+"both stems rendered".
+
+  SP_WT=$PWD verify/reaper/run.sh masking_stems
 """
 import json
 import os

@@ -1,5 +1,8 @@
 #pragma once
 
+// The thread that turns window audio from the SampleRing into WindowReports for the hub. SP Track owns
+// one. WindowCapture.h is the audio thread's half.
+
 #include "sp/analyzer.h"
 #include "sp/rt.h"
 #include "sp/track_model.h"
@@ -39,8 +42,11 @@ public:
 	};
 	using OnFinished = std::function<void (const Finished&)>;
 
-	// `onFinished` runs on whichever thread finished the report, after it is ready for take().
+	// `onFinished` runs on whichever thread finished the report, after it is ready for take(): the
+	// analysis thread, the thread that called drain(), or the net thread for refuse(). Construction
+	// allocates the record buffers and starts no thread.
 	AnalysisThread (rt::SampleRing&, OnFinished);
+	// Stops the thread. The ring must outlive this object.
 	~AnalysisThread();
 
 	// Net thread. The window the capture is armed with, so that its reports can name it.
@@ -57,7 +63,8 @@ public:
 	void start();
 	void stop();
 
-	// Pops and analyses everything in the ring.
+	// Pops and analyses everything in the ring. TrackProcessor calls it from processBlock during
+	// offline render only. It takes drainLock and runs the Analyzer, so never in a real-time block.
 	void drain() { drainFrom (false); }
 
 private:
@@ -78,17 +85,17 @@ private:
 	rt::SampleRing& ring;
 	OnFinished onFinished;
 
-	std::mutex specLock;
+	std::mutex specLock; // the net thread writes `expected`, the draining thread reads it
 	std::optional<WindowSpec> expected;
 
 	std::mutex drainLock; // the thread, and offline render's inline drain
 	std::optional<Open> open;
 	std::vector<float> left, right;
 
-	std::mutex outLock;
+	std::mutex outLock; // the finishing thread appends to `out`, the net thread takes it
 	std::deque<WindowReport> out;
 
-	std::mutex runLock;
+	std::mutex runLock; // guards `stopping`, so stop() wakes the thread out of its 10 ms wait
 	std::condition_variable woken;
 	bool stopping = false;
 	std::thread thread;

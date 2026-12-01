@@ -1,3 +1,4 @@
+// TrackController: every write takes the mutex, applies to the AgentModel, and publishes new targets.
 #include "track/TrackController.h"
 
 #include <cstring>

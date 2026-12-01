@@ -9,6 +9,11 @@ this client cost without building a status. Fails if the sp_status p99 is above 
 Evidence (latencies.json, the hub's log, checks.jsonl) goes to verify/runs/mcp_latency/<UTC time>/, or
 under $SP_VERIFY_RUNS. Exits 1 on a failed check.
 
+No DAW: the tracks are verify/faketrack.py processes. ctest runs it as mcp.perf
+(tools/sp-hubd/CMakeLists.txt). By hand, from the repo root after a build:
+
+  python3 verify/mcp_latency.py --hubd build/tools/sp-hubd/sp-hubd
+
 usage: mcp_latency.py --hubd <path to sp-hubd> [--tracks 32] [--calls 200] [--limit-ms 20]
 """
 from __future__ import annotations
@@ -73,6 +78,7 @@ def main() -> int:
             if not wait_tracks(port, token, args.tracks):
                 checks.append((f"sp_status lists {args.tracks} tracks", False, "not within 10 s"))
             else:
+                # The load average goes into the detail so a slow p99 on a busy machine reads as such.
                 load_before = os.getloadavg()
                 status_body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                           "params": {"name": "sp_status", "arguments": {}}}).encode()

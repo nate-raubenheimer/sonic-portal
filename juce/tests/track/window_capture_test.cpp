@@ -1,6 +1,7 @@
 // WindowCapture and AnalysisThread as one track runs them, with a scripted host: blocks of random size
 // 15 to 512 on a looping timeline that splits blocks at the loop edge, as REAPER does. The analysis
 // drains inline after every block, as in offline render, so every test is deterministic.
+// Builds into test-juce-track. Run it with `ctest --test-dir build -R juce.track`.
 #include "common/AnalysisThread.h"
 #include "common/WindowCapture.h"
 

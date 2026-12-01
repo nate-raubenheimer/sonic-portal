@@ -2,6 +2,7 @@
 // The references are the spike #3 and O1 tables: hosts send partial updates, REAPER sends the VST3
 // namespace MASTER and the CLAP IS_FOR_MASTER flag on the master, Bitwig sends neither and names the
 // master "Master", and loop points count only while playing.
+// Builds into test-juce-track. Run it with `ctest --test-dir build -R juce.track`.
 #include "common/HostInfo.h"
 #include "track/TrackProcessor.h"
 

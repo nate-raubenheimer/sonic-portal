@@ -38,7 +38,8 @@ ACTIONS: dict[str, tuple[set, set]] = {
 }
 
 # Offline render of the whole project to a 32-bit float stereo WAV at the project rate. P02 proved
-# these lines bit-identical against the source.
+# these lines bit-identical against the source. RENDER_CFG is REAPER's base64 sink config: the WAV
+# sink ("evaw") at 32 bits.
 RENDER = '''  RENDER_FILE "{path}"
   RENDER_PATTERN ""
   RENDER_FMT 0 2 48000
@@ -54,7 +55,8 @@ RENDER = '''  RENDER_FILE "{path}"
 '''
 
 # The script REAPER starts with. A Lua error would open a modal dialog and hang REAPER until the
-# kit's timeout, so a driver that fails to load logs the error and quits instead.
+# kit's timeout, so a driver that fails to load logs the error and quits instead. Action 40004 is
+# File: Quit REAPER.
 RUN_LUA = """SP_RUN_DIR = {dir}
 local ok, err = pcall(dofile, {driver})
 if not ok then
@@ -93,6 +95,10 @@ def lua(v) -> str:
 
 
 def project(sc: Scenario, out: str) -> str:
+    """The project as RPP text: 48 kHz, unity master and track faders, one WAV item per track with media.
+
+    The project rate is fixed at 48 kHz to match the device rate run.sh seeds, so REAPER never
+    resamples a render or a fixture."""
     rpp = f'<REAPER_PROJECT 0.1 "7.86/macOS-arm64" 0 0\n  TEMPO {sc.bpm:g} {sc.beats} 4 0\n  PANLAW 1\n  SAMPLERATE 48000 1 0\n'
     rpp += RENDER.format(path=os.path.join(out, "render.wav")) + "  MASTER_VOLUME 1 0 -1 -1 1\n"
     for t in sc.tracks:

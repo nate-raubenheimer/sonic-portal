@@ -1,5 +1,7 @@
 #pragma once
 
+// SP Track's link to the hub: a thread of its own around sp-net's TrackClient.
+
 #include "common/EventLog.h"
 
 #include "sp/net/clock.h"
@@ -47,7 +49,9 @@ public:
 		bool operator== (const Identity&) const = default;
 	};
 
-	// Mints a uid and starts the net thread. `files` empty means Files::user().
+	// Mints a uid and starts the net thread. `files` empty means Files::user(). Message thread, from
+	// the processor's constructor. When the files cannot be opened it logs token_error, sets the status
+	// to NoToken and starts no thread: the track plays and never connects.
 	TrackNet (EventLog&, const juce::AudioProcessor&, AgentInbox&, ReadState, std::optional<Files> files = std::nullopt);
 	// Stops and joins the net thread. Any thread but the audio thread.
 	~TrackNet();
@@ -63,6 +67,7 @@ public:
 	Identity identity() const;
 
 private:
+	// Net thread. Turns the client's audit lines into event log lines.
 	struct LogSink final : ports::AuditLog
 	{
 		explicit LogSink (EventLog& l) : log (l) {}
@@ -70,7 +75,7 @@ private:
 		EventLog& log;
 	};
 
-	void run();
+	void run(); // the net thread's loop
 	void show (const net::LinkStatus&);
 	void syncIdentity(); // net thread, between turns
 
