@@ -704,12 +704,22 @@ json write(const ResolveRequest& r) {
 // Compact. replace writes U+FFFD for invalid UTF-8 where the default would throw.
 std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
 
+// The value written back, for unknown_key to compare with what was read.
+template <class T>
+json written_back(const T& value, const json&) { return write(value); }
+// The sp_measure writer leaves out an empty warnings list, and the schema allows it present and empty.
+json written_back(const MeasureResponse& r, const json& in) {
+    json j = write(r);
+    if (in.contains("warnings")) j["warnings"] = array_json(r.warnings, warning_json);
+    return j;
+}
+
 // Reads `j`, then refuses any key the value does not write back.
 template <class T>
 Parsed<T> checked(const json& j, T (*read)(const json&)) {
     try {
         T value = read(j);
-        if (const auto key = unknown_key(j, write(value))) return Invalid{"unknown field " + *key};
+        if (const auto key = unknown_key(j, written_back(value, j))) return Invalid{"unknown field " + *key};
         return value;
     } catch (const Bad& b) {
         return Invalid{b.why};

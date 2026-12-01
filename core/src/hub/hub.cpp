@@ -8,6 +8,7 @@
 #include <utility>
 #include <variant>
 #include <nlohmann/json.hpp>
+#include "sp/analyzer.h"
 #include "sp/discovery_rules.h"
 #include "sp/wire_codec.h"
 
@@ -266,11 +267,13 @@ bool Hub::latencies_agree(const OpenWindow& w) const {
 }
 
 // Samples heard so far, estimated from the wall clock since the arm, and the reporters heard from.
-// needed is one window plus one band frame (fft_n), as architecture section 6 times a measurement.
+// needed is one window plus one band frame, as architecture section 6 times a measurement. The band
+// frame is the tracks' Analyzer's at the window's rate, which grows with the rate, not spec.fft_n.
 std::optional<MeasureProgress> Hub::progress(Millis now) const {
     if (!window_) return std::nullopt;
     const OpenWindow& w = *window_;
-    const std::int64_t needed = w.spec.length_samples + w.spec.fft_n;
+    const std::int64_t needed =
+        w.spec.length_samples + static_cast<std::int64_t>(Analyzer::settle_samples(w.spec.sample_rate));
     const std::int64_t heard =
         std::llround(static_cast<double>(now.v - w.armed_at.v) * w.spec.sample_rate / 1000.0) - w.lead_in;
     return MeasureProgress{w.spec.id, std::clamp<std::int64_t>(heard, 0, needed), needed,
@@ -319,7 +322,16 @@ void Hub::answer(const PendingHello& p) {
                "A track with this uid is already connected. The project appears to be open twice.", p.id);
         return;
     }
-    wire::Welcome welcome{*proto, config_.info, TrackId::from_uid(h.uid), bound.has_value() || binds_here(h),
+    // Every TrackId is from_uid of its uid, which the loop relies on, so a second uid with the same
+    // first 3 bytes cannot be given another id. Refusing it keeps each id naming one track.
+    const TrackId id = TrackId::from_uid(h.uid);
+    if (std::any_of(tracks_.begin(), tracks_.end(), [&](const TrackEntry& t) { return t.id == id; })) {
+        refuse(p.conn, wire::RejectCode::TrackIdTaken,
+               "Another track already has the id " + id.str() + ". Remove Sonic Portal from this track and add it again to get a new id.",
+               p.id);
+        return;
+    }
+    wire::Welcome welcome{*proto, config_.info, id, bound.has_value() || binds_here(h),
                           config_.heartbeat.v};
     tracks_.push_back({p.conn, welcome.track_id, h, std::nullopt, std::nullopt});
     send(p.conn, std::move(welcome), p.id);
