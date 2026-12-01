@@ -1,3 +1,5 @@
+// Implements Loudness from sp/analyzer.h: BS.1770-4 integrated loudness with both gates, the gated RMS for
+// crest, and short-term loudness, as gate_mask and short_term_series in tools/dsp-oracle/dsp.py.
 #include <algorithm>
 #include <cmath>
 #include "sp/analyzer.h"
@@ -10,8 +12,8 @@ constexpr double kTiny = 1e-30;
 constexpr double kSilenceDb = -120.0;
 constexpr std::size_t kStepsPerBlock = 4;      // 400 ms
 constexpr std::size_t kStepsPerShortTerm = 30; // 3 s
-constexpr double kAbsoluteGate = -70.0;
-constexpr double kRelativeGate = -10.0;
+constexpr double kAbsoluteGate = -70.0;        // LUFS, BS.1770-4
+constexpr double kRelativeGate = -10.0;        // LU below the loudness of the blocks that pass the absolute gate
 
 double db10(double p) { return 10.0 * std::log10(std::max(p, kTiny)); }
 
@@ -78,10 +80,12 @@ Loudness::Gated Loudness::gate() const {
         const double lk = loudness(ms.k);
         if (lk > kAbsoluteGate && lk > relative) {
             g.k_ms += ms.k;
-            g.u_ms += ms.u / 2.0;
+            g.u_ms += ms.u / 2.0;                // crest's RMS averages the channels
             ++g.blocks;
         }
     }
+    // g.blocks > 0. The loudest block is at or above the mean of the blocks that passed the absolute gate,
+    // so it passes the relative gate too.
     g.k_ms /= static_cast<double>(g.blocks);
     g.u_ms /= static_cast<double>(g.blocks);
     return g;

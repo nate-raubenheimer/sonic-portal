@@ -1,6 +1,7 @@
 // Times StripProcessor::process on 64-sample stereo blocks at 48 kHz with every ramp active: level,
 // pan, width and all 15 EQ parameters move on every block. Exits 1 if the mean exceeds 2.5 us
-// (plan P06: the whole track plugin must stay under 4 us).
+// (plan P06, issue #16: the whole track plugin must stay under 4 us), or if any block ends with no
+// ramp active.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

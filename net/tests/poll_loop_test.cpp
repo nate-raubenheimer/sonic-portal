@@ -1,3 +1,5 @@
+// PollLoop over real loopback sockets: wake(), outbound connects, connect failures and peer closes.
+// Part of test-net (net.unit). Ports come from test_ports.h.
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <thread>

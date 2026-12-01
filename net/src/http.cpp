@@ -1,3 +1,4 @@
+// The HTTP/1.1 subset that http.h declares. It parses only what the MCP endpoint needs and refuses the rest.
 #include "sp/net/http.h"
 #include <algorithm>
 #include <cctype>
@@ -33,7 +34,8 @@ bool is_token(std::string_view s) {
 	});
 }
 
-// "127.0.0.1", "localhost" or "[::1]", each with an optional ":port".
+// "127.0.0.1", "localhost" or "[::1]", each with an optional ":port". Checking Host and Origin stops
+// DNS rebinding and browser pages from reaching the loopback endpoint.
 bool is_loopback_authority(std::string_view a) {
 	std::string_view host = a;
 	std::string_view port;
@@ -142,6 +144,7 @@ HttpParser::Result HttpParser::feed(std::string_view bytes) {
 		std::optional<std::string_view> length;
 		for (const auto& [name, value] : head_->headers) {
 			if (name != "content-length") continue;
+			// Ten digits fit std::stoull with room to spare. Repeated Content-Length headers must agree.
 			if (!all_digits(value) || value.size() > 10 || (length && *length != value)) return Bad{400};
 			length = value;
 		}

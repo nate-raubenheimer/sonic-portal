@@ -1,3 +1,5 @@
+// SampleRing (sp/rt.h): record framing, the requested sample range, the wrap, capacity, the sticky
+// overrun flag, and in-order delivery under contention. Verifies P05, issue #15.
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cstdint>

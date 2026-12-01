@@ -1,3 +1,5 @@
+// LineReader framing and the two connection limits: kMaxLineBytes on reads and kMaxSendBacklogBytes on
+// sends. Part of test-net (net.unit). Ports come from test_ports.h.
 #include <catch2/catch_test_macros.hpp>
 #include <string>
 #include <vector>

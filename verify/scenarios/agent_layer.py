@@ -7,7 +7,8 @@ One REAPER run per format, with pink noise through one SP Track, driven by wireh
 1. A trial of +4 dB level (the step limit is 3 dB) is acked ok:false with layer_outside_limits, and
    the dry render made after it nulls against the source, so the sound did not change.
 2. A trial of +3 dB, then its commit, each acked ok. Undo_CanUndo2 reads the same before the trial and
-   after the commit, so the agent made no host undo step. The project is saved with Main_SaveProject.
+   after the commit, so the agent made no host undo step. The save step writes the project with
+   Main_SaveProjectEx.
 3. A second trial of +1 dB on top, then wirehub is killed. 12 s later a restarted wirehub (same
    session) gets a hello with no trial to resume and a track_state with no trial and the +3 dB
    committed layer, and the plug-in's own log says it dropped the trial 10 s after it lost the hub.
@@ -19,6 +20,10 @@ One REAPER run per format, with pink noise through one SP Track, driven by wireh
 
 wirehub writes the user's discovery directory and its every message to <variant>/wirehub-<n>.jsonl.
 Needs numpy.
+
+Host: REAPER, one launch per format, with wirehub started from the hooks. Step 4 launches a second
+REAPER from the checks, so `checks.py evaluate` on a finished run launches REAPER again. The schema
+checks run ajv through npx. Run: verify/reaper/run.sh agent_layer [fmt=vst3|au|clap] [level=2.9]
 """
 from __future__ import annotations
 
@@ -43,7 +48,7 @@ COMMITTED_DB = 3.0
 REFUSED_DB = 4.0
 SECOND_DB = 1.0  # on top of the committed layer, for the dead-man step
 TOLERANCE_DB = 0.05
-DEAD_MAN_S = 10.0
+DEAD_MAN_S = 10.0  # Limits::disconnect_dead_man in core/include/sp/guardrails.h
 DEAD_MAN_SLACK_S = 1.0  # the net thread turns every 250 ms, and a kill takes a moment to be noticed
 STATE_WAIT_S = 1.0  # four of the track's 250 ms state polls
 SETTLE_S = 0.5  # render audio before this is left out of the level reading, in case a load ramps in
@@ -178,6 +183,7 @@ def render_project(run) -> list[Check]:
     if os.path.exists(render):
         os.remove(render)
     start = time.time()
+    # Its own session, so the kill on timeout reaches REAPER's scanner children too, as in run.sh.
     proc = subprocess.Popen([REAPER, "-cfgfile", CFG, "-nosplash", "-newinst", "-ignoreerrors", "-renderproject", project],
                             stdout=open(run.path("reload-output.txt"), "w"), stderr=subprocess.STDOUT, start_new_session=True)
     try:

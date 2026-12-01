@@ -1,5 +1,6 @@
 // SP Track's agent layer as the hub and the host see it: layer_set changes the sound only inside the
 // guardrails, never touches a host parameter, and the committed layer survives save and load.
+// Builds into test-juce-track. Run it with `ctest --test-dir build -R juce.track`.
 #include "track/TrackState.h"
 
 #include "sp/net/clock.h"

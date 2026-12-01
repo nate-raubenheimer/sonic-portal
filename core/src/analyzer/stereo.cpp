@@ -1,3 +1,5 @@
+// Implements Stereo from sp/analyzer.h, to the spike #5 definitions (docs/spikes/05-telemetry-dsp.md, Stereo)
+// and phase_correlation, stereo_width_db and balance_db in tools/dsp-oracle/dsp.py.
 #include <algorithm>
 #include <cmath>
 #include "sp/analyzer.h"
@@ -5,7 +7,7 @@
 namespace sp::analyzer_detail {
 namespace {
 
-constexpr double kClampDb = 60.0;
+constexpr double kClampDb = 60.0;   // CLAMP_DB in tools/dsp-oracle/dsp.py
 
 double db10(double p) { return 10.0 * std::log10(std::max(p, 1e-30)); }
 double clamp_db(double v) { return std::clamp(v, -kClampDb, kClampDb); }

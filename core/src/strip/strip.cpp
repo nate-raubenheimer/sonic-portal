@@ -1,3 +1,4 @@
+// Implements StripProcessor from sp/strip.h.
 #include "sp/strip.h"
 
 #include <algorithm>
@@ -68,6 +69,7 @@ StripProcessor::EqPoints StripProcessor::eq_of(const rt::RtParams& p) noexcept {
 StripProcessor::Coefs StripProcessor::coefs_at(const EqPoints& points) const noexcept {
     Coefs out{};
     for (int b = 0; b < kEqBands; ++b) {
+        // EqFreq reaches 20 kHz, which is above Nyquist at rates below 40 kHz. The cap keeps w0 under pi.
         const double freq = std::min(std::exp2(points[b].log2_freq), 0.49 * sample_rate_);
         const double q = std::exp2(points[b].log2_q);
         const double a = std::pow(10.0, points[b].gain_db / 40.0);
@@ -146,6 +148,7 @@ void StripProcessor::retarget(const rt::RtParams& p) noexcept {
         eq_changed |= n.freq_hz != o.freq_hz || n.gain_db != o.gain_db || n.q != o.q;
     }
     if (eq_changed) {
+        // The new ramp starts where the running one is now, so a retarget mid-ramp does not jump.
         eq_from_ = eq_at(eq_t_);
         eq_to_ = eq_of(p);
         eq_t_ = 0;

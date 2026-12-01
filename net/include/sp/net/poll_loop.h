@@ -1,5 +1,6 @@
 // One single-threaded poll loop for every socket of a hub or a track: the listener, accepted
-// connections, outbound connections and a wake socket that other threads ring.
+// connections, outbound connections and a wake socket that other threads ring. HubServer and TrackClient
+// each own one. It runs on poll() on POSIX and WSAPoll() on Windows.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -20,7 +21,7 @@ class PollLoop;
 enum class CloseReason {
 	PeerClosed,      // end of stream, reset or a socket error
 	LineTooLong,     // an incoming line passed kMaxLineBytes
-	SendBacklog,     // a send found kMaxSendBacklogBytes already waiting
+	SendBacklog,     // a send found more than kMaxSendBacklogBytes already waiting
 	ConnectFailed,   // an outbound connect was refused or failed
 };
 
@@ -38,8 +39,12 @@ struct Handler {
 	virtual bool authorize(const HttpRequest&) { return true; }
 };
 
+// Every method except wake() must run on the loop's thread, the thread that calls run_once. Connection
+// ids are never reused, and a call with an id that is already gone does nothing.
 class PollLoop {
 public:
+	// `handler` must outlive the loop. If the wake socket cannot be made, wake() does nothing and
+	// run_once still returns after its timeout.
 	explicit PollLoop(Handler& handler);
 	PollLoop(const PollLoop&) = delete;
 	PollLoop& operator=(const PollLoop&) = delete;
@@ -51,18 +56,21 @@ public:
 	// Opens an NDJSON connection to 127.0.0.1:port. Lines sent before it connects are queued.
 	// A failure arrives as on_closed(ConnectFailed).
 	ConnId connect(int port);
-	// Queues `line` plus '\n'. Drops the connection with on_closed(SendBacklog) if
+	// Queues `line` plus '\n'. Drops the connection with on_closed(SendBacklog) if more than
 	// kMaxSendBacklogBytes were already waiting. A closed connection ignores the call.
 	void send_line(ConnId c, std::string_view line);
-	// Sends the response to an on_http request, then closes the connection.
+	// Sends the response to an on_http request, then closes the connection. From this call the id is
+	// gone for the handler: no on_closed follows, even if the peer leaves before the response is sent.
 	void respond(ConnId c, const HttpResponse& response);
-	// Closes at once, without on_closed.
+	// Closes at once, without on_closed. Unsent bytes are discarded.
 	void close(ConnId c);
 	// Makes a run_once in progress, or the next one, return. Safe from any thread.
 	void wake();
-	// Waits up to `timeout` for socket activity or wake(), then runs every callback it caused.
+	// Waits up to `timeout` for socket activity or wake(), then runs every callback it caused. It does
+	// not wait when an on_closed is already queued, such as one from a connect() that failed at once.
 	void run_once(Millis timeout);
 
+	// Open connections, counting those still connecting or flushing a final response.
 	std::size_t connection_count() const noexcept { return conns_.size(); }
 
 private:

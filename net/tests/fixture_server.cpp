@@ -1,6 +1,7 @@
 // sp-net-fixture [<first> <last>]: listens on the first free port in first..last, or in the tests' port
-// block (test_ports.h) when not given, prints "listening <port>", echoes each NDJSON line back, and answers each HTTP POST that passes the
-// transport's checks with 200 and its body. Runs until killed. tests/live.sh drives it with curl and nc.
+// block (test_ports.h) when not given, prints "listening <port>", echoes each NDJSON line back, and
+// answers each HTTP POST that passes the transport's checks with 200 and its body. Runs until killed.
+// tests/live.sh drives it with curl and nc.
 #include <cstdio>
 #include <cstdlib>
 #include "sp/net/poll_loop.h"

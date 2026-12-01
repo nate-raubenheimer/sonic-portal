@@ -11,6 +11,8 @@ test covers it.
 AU and CLAP report no channel_config in REAPER, so this runs for VST3 only. `mono=0` skips the
 channel_config step: the stereo instance then pans hard right, the left goes silent, and the level
 check must fail.
+
+Host: REAPER, VST3 only. Needs numpy. Run: verify/reaper/run.sh strip_mono [mono=0]
 """
 import math
 
@@ -38,7 +40,7 @@ def scenario(fmt: str = "vst3", mono: int = 1) -> Scenario:
             x, y = frames(source), frames(run.path("render.wav"))
         except (OSError, ValueError) as e:
             return out + [Check("render readable", False, str(e))]
-        skip = 24000  # past the first 20 ms ramp from the defaults
+        skip = 24000  # 0.5 s: past the first 20 ms ramp from the defaults, with margin
         xl, yl = x[skip:, 0], y[skip:len(x), 0]
         g = float(np.dot(yl, xl) / np.dot(xl, xl))
         residual = float(np.max(np.abs(yl - g * xl)))

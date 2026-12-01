@@ -48,9 +48,11 @@ public:
     void restore_saved(const AgentLayer& committed, std::uint32_t layer_rev, bool enabled) noexcept;
 
     const AgentState& state() const noexcept { return state_; }
+    // The layer_rev of the last layer_set applied, or the one restore_saved() loaded.
     std::uint32_t layer_rev() const noexcept { return layer_rev_; }
 
 private:
+    // The last layer_set applied and its ack, so a repeat of it is acked again unchanged.
     struct Applied {
         TrialId trial;
         LayerOp op;
@@ -62,7 +64,7 @@ private:
     AgentState state_;
     std::uint32_t layer_rev_ = 0;
     std::optional<Applied> last_;
-    std::optional<Millis> down_since_;
+    std::optional<Millis> down_since_;   // when the hub link went down. Empty while it is up.
 };
 
 // user_rev (architecture section 6) counts user edits, not automation playback. While playing, a control
@@ -80,7 +82,7 @@ public:
     // first call only records the values.
     void observe(const UserParams& user, bool playing, std::optional<std::int64_t> position) noexcept;
 
-    std::uint32_t rev() const noexcept { return rev_; }
+    std::uint32_t rev() const noexcept { return rev_; }   // `start` plus every bump so far
 
     // level, pan, width, then each band's freq, gain and q, then bypass.
     static constexpr std::size_t kControls = 3 + 3 * kEqBands + 1;
@@ -101,7 +103,9 @@ using WindowReport = std::variant<wire::WindowResult, wire::WindowAbort>;
 // the net thread, never on the audio thread.
 struct AgentInbox {
     virtual ~AgentInbox() = default;
+    // Returns the layer_ack TrackClient sends back.
     virtual wire::LayerAck layer_set(const wire::LayerSet& set) = 0;
+    // The master's A/B switch for this track's agent layer.
     virtual void agent_enable(bool enabled) = 0;
     // Every turn: whether the link is registered now, for the dead-man timer.
     virtual void hub_link(bool registered, Millis now) = 0;

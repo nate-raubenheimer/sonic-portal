@@ -11,7 +11,10 @@ the driver inserts a JSFX on another track, and the rename deadline for VST3 and
 Pass means every track's name reached its instance, the rename reached the plugin within 1 s of
 REAPER sending it, VST3 and CLAP gave every track a colour, the master instance knew it was the master
 (VST3 namespace MASTER, CLAP IS_FOR_MASTER, AU from the name REAPER gives it), and every instance read
-the loop as ppq 3 to 12 in 3/4 at 128 bpm while playing, and as unknown once stopped.
+the loop as ppq 3 to 12 in 3/4 at 128 bpm while playing, and as unknown once stopped. AU has no
+colour property, so the AU variant skips the colour check.
+
+Host: REAPER, one launch per format. Run: verify/reaper/run.sh standard_session [fmt=vst3|au|clap]
 """
 from __future__ import annotations
 

@@ -1,3 +1,5 @@
+// Bands, bands_db and tonal_db (sp/analyzer.h): FFT size per rate, sine levels, gain invariance, short input,
+// block size, and the Bands golden rows. Added with P19, issue #29.
 #include <cmath>
 #include <numbers>
 #include <catch2/catch_test_macros.hpp>

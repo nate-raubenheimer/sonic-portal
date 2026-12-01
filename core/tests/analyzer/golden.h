@@ -17,6 +17,7 @@
 
 namespace golden {
 
+// A test signal: fs in Hz and one float per sample per channel.
 struct Stereo {
     double fs = 48000.0;
     std::vector<float> left, right;
@@ -35,6 +36,7 @@ inline sp::Analyzer analyze(const Stereo& s, unsigned seed = 1) {
     return a;
 }
 
+// Gaussian noise with standard deviation 0.1 in each channel, from a generator seeded with `seed`.
 inline Stereo noise(double fs, double seconds, unsigned seed) {
     Stereo s{fs, {}, {}};
     std::mt19937 rng(seed);
@@ -53,6 +55,7 @@ using Value = std::vector<std::optional<double>>;
 // Measures one signal file as `measurement` describes, span included.
 using Measure = std::function<Value(const Stereo& signal, const json& measurement)>;
 
+// A JSON number, null or array as a Value.
 inline Value value(const json& v) {
     Value out;
     for (const json& e : v.is_array() ? v : json::array({v})) {
@@ -61,6 +64,7 @@ inline Value value(const json& v) {
     return out;
 }
 
+// Reads the interleaved float32 stereo file that `ref` names, as export_golden.py writes it.
 inline Stereo load(const std::filesystem::path& dir, const json& ref, double rate) {
     REQUIRE(ref["channels"] == 2);
     const std::size_t frames = ref["frames"];

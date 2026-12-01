@@ -1,3 +1,5 @@
+// Implements base64_encode and base64_decode from sp/wire_codec.h. window_result carries its cell
+// matrix in this encoding.
 #include <array>
 #include "sp/wire_codec.h"
 
@@ -5,7 +7,7 @@ namespace sp {
 namespace {
 
 constexpr std::string_view kAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-constexpr std::uint8_t kNone = 0xff;
+constexpr std::uint8_t kNone = 0xff;   // kValues entry for a byte outside kAlphabet, '=' included
 
 constexpr std::array<std::uint8_t, 256> kValues = [] {
     std::array<std::uint8_t, 256> t{};
@@ -47,6 +49,7 @@ std::optional<std::vector<std::byte>> base64_decode(std::string_view text) {
     out.reserve(text.size() / 4 * 3);
     for (std::size_t i = 0; i < text.size(); i += 4) {
         const bool last = i + 4 == text.size();
+        // Only the last quartet may hold padding. A '=' anywhere else maps to kNone and is refused.
         const std::size_t digits = last ? 4 - pad : 4;
         std::uint32_t n = 0;
         for (std::size_t k = 0; k < 4; ++k) {

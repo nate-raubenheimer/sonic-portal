@@ -1,3 +1,4 @@
+// Implements SnapshotBuilder from sp/snapshot_builder.h.
 #include "sp/snapshot_builder.h"
 
 #include <algorithm>
@@ -38,7 +39,7 @@ void SnapshotBuilder::cancel(WindowId window) {
 }
 
 std::shared_ptr<const Snapshot> SnapshotBuilder::find(SnapshotId id) const {
-    if (id.v == 0) return nullptr;
+    if (id.v == 0) return nullptr;   // ids start at 1, so 0 names no snapshot
     const auto& s = kept_[(id.v - 1) % kKept];
     return s && s->id() == id ? s : nullptr;
 }

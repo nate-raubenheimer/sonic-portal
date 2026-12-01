@@ -1,3 +1,6 @@
+// Integrated loudness, true peak, crest and short-term loudness through sp::Analyzer: block size, silence,
+// short input, EBU 3341 case 1 per rate, and the LUFS, TruePeak and Crest golden rows. Added with P18, issue #28.
+// It predates golden.h and keeps its own copies of the helpers there.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

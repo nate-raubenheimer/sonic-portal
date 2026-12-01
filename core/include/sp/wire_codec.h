@@ -22,11 +22,12 @@ struct Malformed { std::string why; };
 template <class Msg>
 using Parsed = std::variant<Envelope<Msg>, UnknownType, Malformed>;
 
-// `line` is one line with or without its trailing newline. Unknown fields are ignored.
+// `line` is one line with or without its trailing "\n" or "\r\n". kMaxLineBytes counts the line
+// without that terminator. Unknown fields are ignored.
 Parsed<ToHub>   parse_to_hub(std::string_view line);
 Parsed<ToTrack> parse_to_track(std::string_view line);
 
-// Compact JSON with no newline. The transport appends '\n'.
+// Compact JSON with no newline. The transport appends '\n'. Invalid UTF-8 in a string becomes U+FFFD.
 std::string serialize(const Envelope<ToHub>& e);
 std::string serialize(const Envelope<ToTrack>& e);
 
@@ -34,7 +35,8 @@ std::string serialize(const Envelope<ToTrack>& e);
 
 namespace sp {
 
-// RFC 4648 base64 with padding. decode refuses anything encode would not produce.
+// RFC 4648 base64 with padding. decode returns nullopt for anything encode would not produce:
+// missing padding, whitespace, or nonzero bits under the padding.
 std::string base64_encode(std::span<const std::byte> bytes);
 std::optional<std::vector<std::byte>> base64_decode(std::string_view text);
 

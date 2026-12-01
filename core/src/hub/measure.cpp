@@ -1,3 +1,5 @@
+// Implements measure_of and user_prompt from sp/hub.h. The strings here reach the agent verbatim, and
+// it relays user_prompt to the human as written.
 #include <variant>
 #include "sp/hub.h"
 

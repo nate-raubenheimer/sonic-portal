@@ -1,3 +1,5 @@
+// The descriptions and input schemas that tools/list serves (tools.h). mcp_router_test.cpp checks each
+// input schema against schemas/tools/<name>.input.json and each description for its units.
 #include <array>
 #include "tools.h"
 

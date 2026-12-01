@@ -1,3 +1,4 @@
+// AnalysisThread: drains the SampleRing, runs one Analyzer per window, and queues the reports.
 #include "common/AnalysisThread.h"
 
 #include "common/WindowCapture.h"
@@ -10,10 +11,14 @@ namespace sp
 {
 namespace
 {
+// Far inside the 11 s ring, so only a stall of seconds overruns it.
 constexpr auto drainEvery = std::chrono::milliseconds (10);
+// The net thread takes reports on every turn and a window lasts seconds, so the cap only matters when
+// the net thread stalls. Then the oldest go first.
 constexpr std::size_t keptReports = 16;
 constexpr double silentLufs = -120.0; // integrated loudness when no 400 ms block passes the gates
 
+// The audio thread knows a window only by the low 32 bits of its id, as TrackProcessor::window_arm arms it.
 std::uint32_t epochOf (WindowId window) { return static_cast<std::uint32_t> (window.v); }
 } // namespace
 

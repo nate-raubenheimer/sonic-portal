@@ -1,3 +1,5 @@
+// Implements Hub from sp/hub.h: hello admission, the registry, the link timeout and the measure window.
+// mcp_router.cpp holds Hub::on_mcp and Hub::complete.
 #include "sp/hub.h"
 
 #include <algorithm>
@@ -155,7 +157,7 @@ void Hub::dispatch(const Event& ev) {
     for (const Effect& fx : t.effects) execute(fx);
 }
 
-// The trial effects come with sp_apply and sp_resolve, which this hub does not serve yet.
+// The trial effects come with sp_apply and sp_resolve, which this hub does not serve yet (P27, issue #37).
 void Hub::execute(const Effect& fx) {
     std::visit(overloaded{
         [&](const FxArmWindow& a) { arm(a.spec); },
@@ -173,8 +175,8 @@ void Hub::poll_transport() {
 }
 
 // FxArmWindow: window_arm to every track that has reported its state and is not suspended. The first
-// track whose role is master reports the master bus. A track that never reports keeps the window open
-// until its link ends or the loop cancels the window.
+// track whose role is master reports the master bus, and any later master track is left out. A track
+// that never reports keeps the window open until its link ends or the loop cancels the window.
 void Hub::arm(const WindowSpec& spec) {
     OpenWindow w{spec, clock_.now(), lead_in(spec, loop_.transport), {}, std::nullopt, {}, 0.0};
     std::vector<ArmedTrack> armed;
@@ -264,6 +266,7 @@ bool Hub::latencies_agree(const OpenWindow& w) const {
 }
 
 // Samples heard so far, estimated from the wall clock since the arm, and the reporters heard from.
+// needed is one window plus one band frame (fft_n), as architecture section 6 times a measurement.
 std::optional<MeasureProgress> Hub::progress(Millis now) const {
     if (!window_) return std::nullopt;
     const OpenWindow& w = *window_;

@@ -3,6 +3,8 @@
 One pink-noise item on the first track is rendered offline and must null against its source at or
 below -120 dBFS. Every instance must log construct and a prepare at 48 kHz with 512-sample blocks.
 gain=0.5 halves the item's volume: the null check must then fail, which proves it can.
+
+Host: REAPER, one launch per format. Run: verify/reaper/run.sh render_null [fmt=vst3|au|clap] [gain=0.5]
 """
 from checks import Scenario, Track, constructed, nulls, pink_noise, prepared
 

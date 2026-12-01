@@ -2,8 +2,10 @@
 // AUAudioUnit.instantiate(.loadOutOfProcess), which runs them inside Apple's AUHostingService.
 // verify/auhost/run.sh builds and drives it. Each unit renders at 48 kHz with 512-frame blocks.
 // usage: auhost [--oop] [--seconds N] [--render] [--codes MANU:MASTER:TRACK] spec...
-//   spec = m            -> the master effect (default codes: the M0 probe, SPrt:Spm0:Spt0)
+//   spec = m            -> the master effect (default codes: the M0 probe in prototypes/probe-plugin,
+//                          SPrt:Spm0:Spt0; run.sh passes the shipping codes Sonp:Mstr:Trck)
 //          t:<name>     -> the track effect, contextName = <name>
+// The plug-ins log their own lifecycle. verify/checks.py auhost reads those logs, not this output.
 import AVFoundation
 import AudioToolbox
 import Foundation
@@ -43,7 +45,7 @@ for spec in specs {
     while !done { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
     guard let au = result else { continue }
     if spec.hasPrefix("t:") { au.contextName = String(spec.dropFirst(2)) }
-    if isMaster { au.contextName = "Stereo Out" }
+    if isMaster { au.contextName = "Stereo Out" } // the name Logic gives its master channel strip
     do {
         try au.inputBusses[0].setFormat(format)
         try au.outputBusses[0].setFormat(format)
@@ -80,9 +82,9 @@ for spec in specs {
                     }
                     _ = rb(&flags, &ts, frames, 0, buf.mutableAudioBufferList, pull)
                     ts.mSampleTime += Double(frames)
-                    beat += Double(frames) / sr * 2
+                    beat += Double(frames) / sr * 2 // 120 bpm is 2 beats per second
                     if beat >= 12 { beat = 4 }
-                    usleep(UInt32(Double(frames) / sr * 1_000_000))
+                    usleep(UInt32(Double(frames) / sr * 1_000_000)) // pace the blocks at real time, as a host would
                 }
             }
         }

@@ -1,3 +1,5 @@
+// Implements verify() and within_deadband() from sp/loop.h: the verdict and blocking collateral of
+// architecture section 7 (P13).
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -13,6 +15,7 @@ constexpr double kNoAlertOverlapDb = -10.0;
 // What a collateral item does to the verdict. Ordered, so the worst item wins.
 enum class Weight : std::uint8_t { Note, Regresses, Invalidates };
 
+// How one expectation did. WrongWay means it moved at least min_move against its direction.
 enum class Outcome : std::uint8_t { Met, NotMet, WrongWay };
 
 const TrackReading* find_track(const Snapshot& s, const TrackId& id) {
@@ -27,6 +30,7 @@ const TrackStamp* find_stamp(const Snapshot& s, const TrackId& id) {
 	return it == ss.end() ? nullptr : &*it;
 }
 
+// The track's name for a message, or its id when the snapshot lacks the track.
 std::string name_of(const Snapshot& s, const TrackId& id) {
 	const auto* t = find_track(s, id);
 	return t ? t->name : id.str();
@@ -36,6 +40,8 @@ bool same_pair(const std::array<TrackId, 2>& p, const TrackId& a, const TrackId&
 	return (p[0] == a && p[1] == b) || (p[0] == b && p[1] == a);
 }
 
+// Each read() gives one Expectation kind's metric in snapshot s, or nullopt when the track did not
+// report or the value is unknown.
 std::optional<double> read(const Snapshot& s, const BandExpect& e) {
 	const auto* t = find_track(s, e.track);
 	if (!t) return std::nullopt;
@@ -75,6 +81,7 @@ Outcome judge(const Expectation& e, double before, double after, double min_move
 	}, e);
 }
 
+// Appends every metric of one track that moved by at least min_move, in the metric's own unit.
 void add_changes(std::vector<MetricChange>& out, const TrackId& id, const Metrics& b, const Metrics& a, double min_move) {
 	const auto add = [&](const char* metric, std::optional<Band> band, double before, double after) {
 		if (std::abs(after - before) >= min_move) out.push_back({id, metric, band, before, after});
@@ -125,11 +132,13 @@ VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& lim
 	r.baseline = before.id();
 	r.after = after.id();
 
+	// A trial with no expectation is never Improved. The verdict needs a stated intent.
 	bool all_met = !trial.expect.empty(), wrong_way = false;
 	for (std::size_t i = 0; i < trial.expect.size(); ++i) {
 		const auto& e = trial.expect[i];
 		const auto b = std::visit([&](const auto& x) { return read(before, x); }, e);
 		const auto a = std::visit([&](const auto& x) { return read(after, x); }, e);
+		// An unreadable metric is NotMet, never WrongWay. A missing track is track_lost collateral below.
 		const Outcome o = b && a ? judge(e, *b, *a, min_move) : Outcome::NotMet;
 		r.expectations.push_back({i, b.value_or(0.0), a.value_or(0.0), o == Outcome::Met});
 		all_met = all_met && o == Outcome::Met;
@@ -142,6 +151,7 @@ VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& lim
 		worst = std::max(worst, w);
 	};
 
+	// Above the ceiling and rising blocks once the rise passes min_move. A smaller rise is a note.
 	const double peak = after.master().true_peak_db, peak_rise = peak - before.master().true_peak_db;
 	if (peak > limits.true_peak_ceiling_db && peak_rise > 0.0)
 		note(peak_rise > min_move ? Weight::Regresses : Weight::Note, "true_peak",
@@ -165,6 +175,7 @@ VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& lim
 		add_changes(r.changes, tb.id, tb.m, ta->m, min_move);
 	}
 
+	// Only a high alert that was not high in the baseline blocks. One that was already high is not the move's doing.
 	for (const auto& alert : after.masking()) {
 		if (alert.severity != Severity::High) continue;
 		const bool was_high = std::any_of(before.masking().begin(), before.masking().end(), [&](const MaskingAlert& m) {
@@ -177,12 +188,14 @@ VerifyReport verify(const Trial& trial, const Snapshot& after, const Limits& lim
 			     alert.tracks[0]);
 	}
 
+	// A hand edit changed the sound between the windows, so the difference is not the agent's move alone.
 	for (const auto& stamp : after.stamps())
 		if (const auto* old = find_stamp(before, stamp.id); old && old->user_rev != stamp.user_rev)
 			note(Weight::Invalidates, "user_edit",
 			     std::format("{} was edited by hand between the baseline and verify windows.", name_of(after, stamp.id)),
 			     stamp.id);
 
+	// Architecture section 7, "Fader moved mid-trial". It compares only when both windows have a mix_check.
 	if (before.mix_check().status != MixCheckStatus::Unknown && after.mix_check().status != MixCheckStatus::Unknown &&
 	    same_tracks(before, after))
 		if (const double shift = unexplained_mix_shift(before, after); shift > limits.mix_check_suspect_db)

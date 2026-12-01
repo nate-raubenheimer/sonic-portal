@@ -1,3 +1,4 @@
+// HubServer: the glue between PollLoop callbacks and hub::Hub, plus the hub thread's CPU log.
 #include "sp/net/hub_server.h"
 #include <algorithm>
 #include <nlohmann/json.hpp>
@@ -50,6 +51,7 @@ void HubServer::on_http(PollLoop& loop, ConnId c, HttpRequest request) {
 }
 
 void HubServer::respond(ConnId c, ports::McpReply reply) {
+	// An empty body is a bare status. 202, the answer to an MCP notification, also has no Content-Type.
 	if (reply.body.empty()) {
 		HttpResponse bare = reply.status == 202 ? HttpResponse{202, "", "", {}} : status_response(reply.status);
 		if (reply.status == 401) bare.headers.emplace_back("WWW-Authenticate", "Bearer");

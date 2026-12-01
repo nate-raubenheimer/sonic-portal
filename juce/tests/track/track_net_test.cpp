@@ -1,5 +1,6 @@
 // SP Track's net thread with the real token file and discovery store in a temp directory. A corrupt
 // token file must become the link status, and must never throw out of the net thread into the host.
+// Builds into test-juce-track. Run it with `ctest --test-dir build -R juce.track`.
 #include "track/TrackNet.h"
 
 #include <catch2/catch_test_macros.hpp>
