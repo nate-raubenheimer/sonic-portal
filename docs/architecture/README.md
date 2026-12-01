@@ -171,7 +171,7 @@ The copied project's tracks carry the same `track_uid`s and `bound_session` as t
 
 **Clients.**
 
-- One master, Claude Code. The master window has a **Copy setup command** button that fills in the real port and token: `claude mcp add --transport http --header "Authorization: Bearer <token>" sonic-portal http://127.0.0.1:47900/mcp`.
+- One master, Claude Code. The master window has a **Copy setup command** button that fills in the real port and token: `claude mcp add --transport http sonic-portal http://127.0.0.1:47900/mcp --header "Authorization: Bearer <token>"`.
 - Claude Desktop, or two masters. `sonic-portal-mcp` is a small stdio bridge. Register it once with `claude mcp add sonic-portal -- sonic-portal-mcp`. The bridge reads the discovery directory and the token file on each call, adds one local tool, `sp_projects`, and forwards the four hub tools to the selected hub with the token. It skips standby records. With exactly one live hub it selects it. With more than one, hub tools return `{status:"rejected", reason:"project_not_selected", next_action:"select_project", projects:[...]}` until the agent or user calls `sp_projects {select: "<instance>"}`. Every forwarded call carries `X-SP-Session`, and the hub answers `session_mismatch` if the project changed underneath, so an agent never sends moves to a project it did not choose.
 
 ## 6. MCP tool surface
