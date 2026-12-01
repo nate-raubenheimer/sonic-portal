@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in Sonic Portal does not work as documented.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report a vulnerability here. Follow SECURITY.md instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands or DAW actions, in order.
+      placeholder: |
+        1. cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=OFF
+        2. cmake --build build --parallel 4
+        3. ctest --test-dir build --output-on-failure -LE perf
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The error, the failing ctest lines, or the pass table. Remove any token before you paste.
+      render: text
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: The output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and version, compiler, CMake version, and, for a plug-in bug, the DAW, its version, and the plug-in format (VST3, AU, or CLAP).
+    validations:
+      required: true
