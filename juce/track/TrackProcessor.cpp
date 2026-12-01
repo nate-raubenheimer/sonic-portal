@@ -1,3 +1,4 @@
+// TrackProcessor: SP Track's host callbacks, its audio path and the hub commands it serves.
 #include "track/TrackProcessor.h"
 
 #include "common/Realtime.h"
@@ -11,6 +12,7 @@ namespace
 {
 // Host automation and edits ramp over 20 ms (architecture section 3).
 constexpr double automationRampSeconds = 0.020;
+// The playhead log polls at 10 Hz, so a transport change shows within 100 ms.
 constexpr int playheadLogHz = 10;
 // A host that has not called processBlock for this long is suspended, as track_state reports it.
 constexpr juce::uint32 suspendedAfterMs = 1000;
@@ -18,7 +20,8 @@ constexpr juce::uint32 suspendedAfterMs = 1000;
 constexpr std::int64_t maxRampMs = 2000;
 // The window ring holds about 11 s of stereo audio (architecture section 3).
 constexpr double ringSeconds = 11.0;
-// A window whose start has not come round within one loop and this much more is missed.
+// A window whose start has not come round within one loop and this much more is missed. The hub plans
+// a start 1 s of audio ahead (architecture section 7, window rule).
 constexpr double startMarginSeconds = 1.0;
 
 const char* reasonName (sp::wire::AbortReason why)
@@ -60,6 +63,7 @@ TrackProcessor::TrackProcessor()
 	: AudioProcessor (BusesProperties()
 						  .withInput ("Input", juce::AudioChannelSet::stereo())
 						  .withOutput ("Output", juce::AudioChannelSet::stereo())),
+	  // A random start, so a reloaded instance never repeats a user_rev the hub already saw.
 	  userRev (static_cast<std::uint32_t> (std::random_device {}())),
 	  userRevNow (userRev.rev()),
 	  net (log, *this, *this, [this] { return netState(); })
@@ -94,6 +98,7 @@ void TrackProcessor::prepareToPlay (double sampleRate, int maximumExpectedSample
 	strip.reset (targets (params.read()));
 	agentRampLeft = 0;
 	const auto before = preparedRate.load();
+	// The analysis thread pops from the ring, so it stops before the ring is resized.
 	analysis.stop();
 	ring.prepare (static_cast<std::uint32_t> (std::ceil (ringSeconds * sampleRate)));
 	capture.prepare (before > 0.0 && std::abs (before - sampleRate) > 0.5);
@@ -240,8 +245,11 @@ void TrackProcessor::window_arm (const sp::WindowSpec& spec)
 		analysis.refuse (spec.id, sp::wire::AbortReason::Missed);
 		return;
 	}
+	// The codec rejects loops below 1. The capture follows a host that wraps without saying it loops by
+	// this length, and waits at most one loop for the start.
 	const auto loop = spec.length_samples / spec.loops;
 	analysis.expect (spec);
+	// The capture copies past the window by one settling frame, because the Analyzer settles only then.
 	capture.arm ({ .epoch = epoch,
 				   .start_sample = spec.start.v,
 				   .length_samples = spec.length_samples + static_cast<std::int64_t> (sp::Analyzer::settle_samples (rate)),

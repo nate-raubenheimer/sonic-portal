@@ -12,6 +12,8 @@ input the render is the gain curve itself. The checks:
 `fx=js` automates REAPER's "JS: Volume Adjustment" instead, which ramps over one block (512 samples
 here). It must fail the step and duration checks, which proves they can fail. Its plateaus miss too,
 by 0.04 dB per 12 dB, because it scales by 2^(dB/6).
+
+Host: REAPER, one launch per format. Needs numpy. Run: verify/reaper/run.sh automation [fmt=vst3|au|clap] [fx=js]
 """
 import array
 import math
@@ -74,7 +76,9 @@ def scenario(fmt: str = "vst3", fx: str = "sp") -> Scenario:
             got = 20 * math.log10(float(np.mean(y[int(start * RATE):int(end * RATE)])) / DC)
             out.append(Check(f"plateau {start:g}-{end:g} s at {db:+g} dB +/- 0.01", abs(got - db) <= 0.01, f"measured {got:+.4f} dB"))
 
+        # Skip the first 0.1 s, where the plug-in ramps from its default to the envelope's first value.
         steps_abs = np.abs(np.diff(y[RATE // 10:]))
+        # 0.1% over max_step allows for float32 rounding in the render.
         out.append(Check(f"no step above a 20 ms ramp's ({max_step:.3e})", float(steps_abs.max()) <= max_step * 1.001,
                          f"largest step {float(steps_abs.max()):.3e} at {(int(np.argmax(steps_abs)) + RATE // 10 + 1) / RATE:.4f} s"))
 

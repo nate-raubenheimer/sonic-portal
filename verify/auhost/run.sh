@@ -40,6 +40,8 @@ echo $$ > "$LOCK/pid"
 if [ ! -e "$SWITCH" ]; then touch "$SWITCH"; touch "$LOCK/made-switch"; fi
 trap '[ -e "$LOCK/made-switch" ] && rm -f "$SWITCH"; rm -rf "$LOCK"' EXIT
 
+# Needs swiftc. The AUs come from ~/Library/Audio/Plug-Ins/Components, where the build installs them.
+# The binary is rebuilt when auhost.swift is newer.
 BIN="$HERE/build/auhost"
 if [ ! -x "$BIN" ] || [ "$HERE/auhost.swift" -nt "$BIN" ]; then
 	mkdir -p "$HERE/build"
@@ -50,7 +52,9 @@ RUN="$RUNS/auhost/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$RUN/logs" "$LOGS"
 ln -sfn "$RUN" "$RUNS/auhost/latest"
 touch "$RUN/started"
+# The render time plus 30 s of headroom for loading and tearing down the units.
 limit=$(( seconds + 30 )) timed_out=false
+# The codes are the shipping plug-ins' AU codes from juce/CMakeLists.txt.
 "$BIN" $oop --render --seconds "$seconds" --codes Sonp:Mstr:Trck "${specs[@]}" > "$RUN/auhost-output.txt" 2>&1 &
 pid=$!
 for _ in $(seq 1 $(( limit * 2 ))); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done

@@ -1,5 +1,7 @@
 #pragma once
 
+// SP Track's agent layer: the AgentModel behind a mutex, and its hand-off to the audio thread.
+
 #include "sp/rt.h"
 #include "sp/track_model.h"
 
@@ -39,11 +41,13 @@ public:
 
 	// Net thread. Applies one layer_set against the current user values and publishes with its ramp.
 	wire::LayerAck layerSet (const wire::LayerSet&, const UserParams& user);
+	// Net thread. agent_enable: the user's A/B switch, as the hub relays it.
 	void setEnabled (bool);
-	// Returns true when the dead-man timer dropped the trial.
+	// Net thread. Returns true when the dead-man timer dropped the trial.
 	bool hubLink (bool registered, Millis now);
 
-	// What a project saves, and loading it back. A load drops any trial.
+	// What a project saves, and loading it back. A load drops any trial. Any thread but the audio
+	// thread.
 	struct Saved
 	{
 		AgentLayer committed {};
@@ -68,7 +72,7 @@ private:
 	AgentModel model;
 	AgentLayer lastPublished {};
 	std::uint32_t seq = 0;
-	rt::TripleBuffer<AgentTargets> published;
+	rt::TripleBuffer<AgentTargets> published; // single writer: publish() runs under `mutex`
 };
 
 } // namespace sp

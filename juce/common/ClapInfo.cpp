@@ -1,3 +1,5 @@
+// The CLAP track-info adapter. clap-juce-extensions calls trackInfoReceived on the main thread, which
+// is JUCE's message thread.
 #include "common/HostInfo.h"
 
 #include <clap/ext/track-info.h>

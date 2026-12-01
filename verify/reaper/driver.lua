@@ -42,6 +42,7 @@ local function track(ref)
   return assert(reaper.GetTrack(0, ref), "no track " .. tostring(ref))
 end
 
+-- Tolerance for seconds and bpm read back as doubles.
 local function near(a, b) return math.abs(a - b) < 1e-6 end
 
 -- REAPER started in the background sometimes leaves an item's media offline, and a render is then
@@ -62,6 +63,7 @@ end
 -- Each action does its work and returns its readback fields, including ok.
 local ACT = {}
 
+-- TrackFX_AddByName takes -1000 - slot to insert at a chain position, and -1 to append.
 function ACT.insert_fx(s)
   local tr = track(s.track)
   local index = reaper.TrackFX_AddByName(tr, s.fx, false, s.slot and (-1000 - s.slot) or -1)
@@ -115,6 +117,7 @@ function ACT.recolour(s)
   local tr = track(s.track)
   local want = reaper.ColorToNative(s.rgb[1], s.rgb[2], s.rgb[3])
   reaper.SetTrackColor(tr, want)
+  -- GetTrackColor sets 0x1000000 to say a custom colour is in use. Mask it off to compare.
   local got = reaper.GetTrackColor(tr) & 0xFFFFFF
   return { ok = got == want, native = got }
 end

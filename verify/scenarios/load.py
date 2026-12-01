@@ -5,6 +5,8 @@ While REAPER plays, a handshake checks the live logs: all 5 instances are constr
 at 48 kHz with 512-sample blocks. The driver then sets a loop, changes tempo, renames, recolours,
 inserts a JSFX ahead of SP Track and automates it, deletes and re-inserts an SP Track, saves and reads
 the undo state. Each action checks its own readback. After quit, every instance must have destructed.
+
+Host: REAPER, one launch per format. Run: verify/reaper/run.sh load [fmt=vst3|au|clap]
 """
 from checks import Scenario, Track, constructed, destructed, prepared
 

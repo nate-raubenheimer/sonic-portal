@@ -6,6 +6,10 @@ means the same number of 4096-point frames on both sides, and every cell the ora
 0.05 dB. gain=0.5 renders the item 6.02 dB down, so the cells must follow the render, not the source file.
 
 SP_WT names the checkout whose build/ holds sp-analyze, the golden venv (ctest -R golden) and loop.wav.
+
+Host: REAPER with no plug-in loaded. Run:
+
+  SP_WT=$PWD verify/reaper/run.sh oracle_cells [gain=0.5]
 """
 import json
 import os

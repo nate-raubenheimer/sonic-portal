@@ -7,8 +7,9 @@ window_arm to all 4 at once. One REAPER run:
 
 1. For 60 s, windows of one loop (384 000 samples) alternate between starting at sample 12 288 and at 204 800
    (about 4 s later, so the window runs over the loop wrap). Every window must get a window_result from all 4
-   tracks, every track's own log must name the same start sample, and the 4 cell matrices must be identical. Each track's LUFS must be within 0.1 LU of ffmpeg ebur128
-   on the matching 8 s of the source file, which is the same audio because the file is the loop tiled. Each
+   tracks, every track's own log must name the same start sample, and the 4 cell matrices must be identical.
+   Each track's LUFS must be within 0.1 LU of ffmpeg ebur128 on the matching 8 s of the source file, which is
+   the same audio because the file is the loop tiled. Each
    track's analysis thread, from its per-window CPU log over the 60 s, must stay at or below 3% of one core.
 2. A window armed to start at 204 800, with the transport stopped about 2 s into it, must give window_abort
    transport_stopped from all 4.
@@ -18,10 +19,14 @@ window_arm to all 4 at once. One REAPER run:
 `gain=<linear>` sets every item's volume but not the file ffmpeg reads: gain=0.98 (-0.18 dB) must fail the
 LUFS check, which proves the check resolves 0.1 LU. wirehub writes the user's discovery directory and its every
 message to <variant>/wirehub-1.jsonl. The loop is <checkout>/build/golden/wav/loop.wav (SP_WT names the
-checkout). Make it with the venv that ctest -R golden.venv builds in <build>/golden/venv:
+checkout, and defaults to the one holding this file). Make it with the venv that ctest -R golden.venv builds
+in <build>/golden/venv:
 
     <build>/golden/venv/bin/python -c "import sys; sys.path.insert(0, 'tools/dsp-oracle'); import numpy as np, \
 run_all; run_all.OUT = 'build/golden/wav'; run_all.write('loop', np.tile(run_all.make_loop(), (4, 1)))"
+
+Host: REAPER, one launch per format, with wirehub started from the hooks. Needs ffmpeg, and npx for the
+schema checks. Run: verify/reaper/run.sh window_capture [fmt=vst3|au|clap] [gain=0.98]
 """
 from __future__ import annotations
 
@@ -45,8 +50,8 @@ RATE = 48000
 LOOP_SAMPLES = 8 * RATE
 # The loop runs from 0.25 s, off REAPER's 512-sample block grid. REAPER keeps its blocks on that grid and
 # splits them at the loop edges (its plug-ins log blocks of 224 samples), so windows on the 1024-sample grid
-# still open on a block edge here: the unit test covers a start inside a block. One starts near the loop start, the other about half a loop later, so its
-# window runs over the wrap.
+# still open on a block edge here: the unit test covers a start inside a block. One starts near the loop start,
+# the other about half a loop later, so its window runs over the wrap.
 LOOP_START = RATE // 4
 FIRST = 12 * 1024
 SECOND = 200 * 1024

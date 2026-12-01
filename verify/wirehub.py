@@ -19,8 +19,12 @@ restarted hub so tracks bound to the first one bind to it again.
 --stdin scripts the hub's commands. Each line on stdin is one message without its envelope, such as
 {"t": "layer_set", "trial": 1, "op": "trial", "layer": {...}, "ramp_ms": 50, "layer_rev": 1} or
 {"t": "window_arm", "window": 1, "start_sample": 0, "length_samples": 384000, ...}, and goes to every
-welcomed track with the next id. The window_result and window_abort lines that come back are in the log. The out line logs that id, so a reader can match the
-answer's re to it.
+welcomed track with the next id. The out line logs that id, so a reader can match the answer's re
+to it. The window_result and window_abort lines that come back are in the log.
+
+It stands in for the hub when the real SP Track runs in REAPER: verify/scenarios/track_connect.py,
+agent_layer.py and window_capture.py start it from their hooks and read its stdout log. It speaks
+only the wire protocol, not MCP, although its record names an mcp_url.
 """
 from __future__ import annotations
 
@@ -36,8 +40,8 @@ import sys
 import time
 import uuid
 
-PORTS = range(47900, 47910)
-HEARTBEAT_S = 1.0
+PORTS = range(47900, 47910)   # kHubPortFirst and kHubPortCount in core/include/sp/wire.h: the ports SP Track scans
+HEARTBEAT_S = 1.0   # HubConfig::heartbeat, so SP Track sees the ping rate the real hub sends
 
 
 def now_ms() -> int:
@@ -239,6 +243,7 @@ class Hub:
         parent = os.getppid()
         next_ping = time.monotonic() + HEARTBEAT_S
         while not stop():
+            # An orphan is reparented, so a changed parent pid means the process that started it exited.
             if os.getppid() != parent:
                 break
             for key, _ in self.sel.select(timeout=max(0.0, min(0.2, next_ping - time.monotonic()))):

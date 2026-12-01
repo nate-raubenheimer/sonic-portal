@@ -1,3 +1,4 @@
+// TrackParams: the parameter table, the value grid that makes state load exact, and the display text.
 #include "track/TrackParams.h"
 
 #include <algorithm>
@@ -117,9 +118,13 @@ std::unique_ptr<juce::AudioParameterFloat> makeFloat (const Spec& spec)
 		attributes = attributes.withStringFromValueFunction ([decimals = spec.decimals] (float v, int) { return number (v, decimals); });
 	const auto range = rangeOf (spec);
 	const auto initial = range.snapToLegalValue (static_cast<float> (spec.initial));
+	// Version hint 1: the release each parameter first appeared in. JUCE's AU wrapper uses it to keep
+	// the parameter order stable in Logic and GarageBand, so a parameter added later takes a higher hint.
 	return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { spec.id, 1 }, spec.name, range, initial, attributes);
 }
 
+// The root type of SP Track's state tree. Saved projects carry it, so it is permanent. load and
+// TrackProcessor::setStateInformation use it to tell SP Track's state from anything else.
 const juce::Identifier stateType { "SPTrack" };
 
 } // namespace

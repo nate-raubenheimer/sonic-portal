@@ -1,3 +1,4 @@
+// WindowCapture: the audio thread's half of a window. Every path here is allocation, lock and wait free.
 #include "common/WindowCapture.h"
 
 #include "common/Realtime.h"
@@ -77,6 +78,8 @@ void WindowCapture::wait (Armed& armed, const Block& block, const float* left, c
 			end (window.epoch, wire::AbortReason::Missed);
 		return;
 	}
+	// The agent's move would still be ramping inside the window, so the window would not hear where it
+	// settles.
 	if (block.rampLeft > offset)
 	{
 		end (window.epoch, wire::AbortReason::Missed);
@@ -97,6 +100,8 @@ void WindowCapture::capture (Capturing& running, const Block& block, const float
 	}
 	const auto at = *block.timeline;
 	const bool onward = at == running.expected;
+	// A move back is a loop wrap when the host says it loops, or when it is exactly one loop long for a
+	// host that does not say.
 	const bool wrapped = at < running.expected && (block.looping || running.expected - at == running.window.loop_samples);
 	if (! onward && ! wrapped)
 	{

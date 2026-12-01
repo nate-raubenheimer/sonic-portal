@@ -1,3 +1,5 @@
+// HostInfo: merging host deliveries, the user's overrides and their state, the JUCE TrackProperties
+// adapter, and the playhead reader. The VST3 and CLAP adapters live in Vst3Info.cpp and ClapInfo.cpp.
 #include "common/HostInfo.h"
 
 #include <array>
@@ -78,7 +80,7 @@ TrackInfo HostInfo::effective() const
 		std::tie (info.role, info.role_source) = std::tuple (*user.role, InfoSource::User);
 	else if (host.role)
 		std::tie (info.role, info.role_source) = std::tuple (*host.role, InfoSource::Host);
-	else if (juce::String (hostName).trim().equalsIgnoreCase ("master"))
+	else if (juce::String (hostName).trim().equalsIgnoreCase ("master")) // Bitwig: no flag, only the name
 		std::tie (info.role, info.role_source) = std::tuple (Role::Master, InfoSource::Host);
 	return info;
 }
@@ -145,6 +147,8 @@ Playhead readPlayhead (const juce::AudioPlayHead::PositionInfo& position) noexce
 		out.tempoBpm = *bpm;
 	if (const auto sig = position.getTimeSignature())
 		std::tie (out.timeSigNum, out.timeSigDen) = std::tuple (sig->numerator, sig->denominator);
+	// REAPER's VST3 reports the loop while stopped, and its AU and CLAP report (0, 0), so a stopped
+	// transport never counts (spike 03).
 	const auto loop = position.getLoopPoints();
 	if (out.playing && position.getIsLooping() && loop && loop->ppqEnd > loop->ppqStart)
 	{
