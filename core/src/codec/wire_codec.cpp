@@ -23,8 +23,9 @@ constexpr std::array<std::string_view, 3> kInfoSource{"none", "host", "user"};
 constexpr std::array<std::string_view, 4> kLayerOp{"trial", "commit", "rollback", "restore"};
 constexpr std::array<std::string_view, 6> kAbortReason{"transport_stopped", "transport_jumped", "host_suspended",
                                                        "overrun", "sample_rate_changed", "missed"};
-constexpr std::array<std::string_view, 6> kRejectCode{"proto_unsupported", "bad_token", "session_mismatch",
-                                                      "duplicate_track", "hub_shutting_down", "malformed"};
+constexpr std::array<std::string_view, 7> kRejectCode{"proto_unsupported", "bad_token", "session_mismatch",
+                                                      "duplicate_track", "hub_shutting_down", "malformed",
+                                                      "track_id_taken"};
 
 constexpr std::size_t kCellBytes = sizeof(float) * kCells;
 
