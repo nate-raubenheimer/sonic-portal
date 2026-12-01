@@ -18,7 +18,7 @@ GitHub Actions runs only by hand for this repository. [`ci/local.sh`](../../ci/l
 ci/local.sh
 ```
 
-The script always runs `core-macos` and `core-linux`. It adds `plugins-macos` and `rtsan-macos` when your change touches `juce/`, `bench/`, `cmake/juce.cmake`, `core/include/sp/rt.h`, `core/src/strip/`, or `ci/`. The change is your working tree, untracked files included, against its merge base with the open pull request's base branch, or `origin/main` when there is no pull request.
+The script always runs `core-macos` and `core-linux`. It adds `plugins-macos` and `rtsan-macos` when your change touches `juce/`, `bench/`, `cmake/`, `ci/`, or the sources of `sp-core` or `sp-net` (`core/include/`, `core/src/`, `net/include/`, `net/src/`), because the plug-ins link both libraries. The change is your working tree, untracked files included, against its merge base with the open pull request's base branch, or `origin/main` when there is no pull request.
 
 When it finishes, it prints a table:
 
