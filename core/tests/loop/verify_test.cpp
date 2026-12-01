@@ -1,5 +1,7 @@
-// verify() against architecture section 7 and the P13 plan. Snapshots come from core/tests/support/, which
-// fills masking alerts from fixture cells and mix_check from the master's and tracks' bands_db.
+// verify() and disposition() (sp/loop.h) against architecture section 7: one test per verdict and per
+// collateral code. Added with P13, issue #23. The full-list overlap test covers issue #95. Snapshots
+// come from core/tests/support/, which fills masking alerts from fixture cells and mix_check from the
+// master's and tracks' bands_db.
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <memory>

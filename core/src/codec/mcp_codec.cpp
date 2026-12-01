@@ -1,3 +1,6 @@
+// Implements parse_call, encode, tool_result, tool_error and parse_response from sp/mcp_codec.h.
+// Added by P11 (issue #21). Each shape has a reader that throws Bad and a writer. Unknown fields are
+// found by writing the parsed value back and comparing keys (see unknown_key).
 #include "sp/mcp_codec.h"
 
 #include <algorithm>
@@ -47,14 +50,17 @@ constexpr std::array<std::string_view, 5> kScalarMetric{"lufs", "stereo_width_db
 constexpr std::array<std::string_view, 2> kDirection{"up", "down"};
 constexpr std::array<std::string_view, 3> kResolveAction{"commit", "rollback", "revert_all"};
 constexpr std::array<std::string_view, 4> kResolveStatus{"committed", "rolled_back", "reverted", "refused"};
+// In ApplyResponse::Outcome's order, so outcome.index() names the status.
 constexpr std::array<std::string_view, 7> kApplyStatus{"rejected", "dry_run", "committed", "rolled_back",
                                                        "awaiting_decision", "settling", "waiting_for_playback"};
+// kBandNames as a std::array, the shape enumerated() and name() take.
 constexpr auto kBand = [] {
     std::array<std::string_view, kBands> names{};
     for (std::size_t i = 0; i < kBands; ++i) names[i] = kBandNames[i];
     return names;
 }();
 
+// A table that misses an enumerator appended to its enum fails here, not at run time.
 static_assert(kPhase.size() == static_cast<std::size_t>(LoopPhase::Faulted) + 1);
 static_assert(kNextAction.size() == static_cast<std::size_t>(NextAction::Stop) + 1);
 static_assert(kRejection.size() == static_cast<std::size_t>(Rejection::SessionMismatch) + 1);
@@ -103,6 +109,7 @@ json array_json(const auto& items, F write) {
     return a;
 }
 
+// `prefix` then at least `min_digits` decimal digits, the value refused if it overflows 64 bits.
 std::uint64_t digits_after(const json& o, const char* k, std::string_view prefix, std::size_t min_digits) {
     const std::string s = string(o, k);
     const std::string_view d = std::string_view(s).substr(std::min(prefix.size(), s.size()));
@@ -113,10 +120,12 @@ std::uint64_t digits_after(const json& o, const char* k, std::string_view prefix
     return v;
 }
 
+// The digit minimums are the defs.json patterns: ^snap_[0-9]{3,}$ and ^trial_[0-9]+$.
 SnapshotId snapshot_id(const json& o, const char* k) { return {digits_after(o, k, "snap_", 3)}; }
 TrialId trial_id(const json& o, const char* k) { return {digits_after(o, k, "trial_", 1)}; }
 CheckpointId checkpoint_id(const json& o, const char* k) { return {u64(o, k)}; }
 
+// %03 pads to the three digits the SnapshotId pattern requires: snap_007.
 std::string str(SnapshotId id) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "snap_%03llu", static_cast<unsigned long long>(id.v));
@@ -162,6 +171,7 @@ std::optional<double> delta(const json& m, const char* k, double limit) {
     return number(m, k, -limit, limit);
 }
 
+// Delta ranges are defs.json Move's. Fields of another kind are left unread, so unknown_key refuses them.
 Move read_move(const json& m) {
     const std::string kind = string(m, "kind");
     const TrackId t = track_id(m, "track_id");
@@ -326,6 +336,7 @@ SnapshotView snapshot(const json& o, const char* k) {
     v.window = {integer<std::int32_t>(w, "loops", 1, 4), integer<std::int64_t>(w, "samples", 1), number(w, "sample_rate"),
                 integer<std::int64_t>(w, "start_sample", 0)};
     const double seconds = number(w, "seconds");
+    // seconds is derived, so it must agree with samples / sample_rate. A zero sample_rate fails here too.
     if (!(seconds > 0) || std::fabs(seconds - static_cast<double>(v.window.samples) / v.window.sample_rate) > 1e-6)
         bad("window seconds must be samples / sample_rate");
     if (const json& settled = field(w, "settled"); settled != true) bad("window settled must be true");
@@ -393,6 +404,7 @@ json reach_json(const Reach& r) {
     return {{"level_db", range_json(r.level_db)}, {"pan", range_json(r.pan)}, {"width_db", range_json(r.width_db)}, {"eq", eq}};
 }
 
+// The six limits the agent reads, by their key in sp_status's limits object.
 constexpr std::array<std::pair<const char*, ControlLimit Limits::*>, 6> kControlLimits{{
     {"level_db", &Limits::level_db}, {"pan", &Limits::pan}, {"width_db", &Limits::width_db},
     {"eq_gain_db", &Limits::eq_gain_db}, {"eq_freq_oct", &Limits::eq_freq_oct}, {"eq_q_log2", &Limits::eq_q_log2}}};
@@ -408,6 +420,7 @@ TransportStatus transport(const json& o) {
     t.tempo_bpm = number(o, "tempo_bpm");
     const std::string ts = string(o, "time_signature");
     const auto slash = ts.find('/');
+    // The pattern is ^[0-9]+/[0-9]+$. from_chars takes a leading '-', so the sign check refuses it here.
     const auto int_part = [&](std::string_view d) {
         std::int32_t v = 0;
         const auto [end, ec] = std::from_chars(d.data(), d.data() + d.size(), v);
@@ -510,6 +523,8 @@ json write(const MeasureResponse& r) {
 MoveOutcome move_outcome(const json& m) {
     const auto index = integer<std::size_t>(m, "index", 0);
     const Move requested = move_at(m, "requested");
+    // Indexes into kMoveOutcome: accepted, clamped, rejected. kClamp has no entry for ClampReason::None,
+    // so a clamp's wire index is its enumerator minus 1.
     switch (enumerated<int>(m, "outcome", kMoveOutcome)) {
         case 0:
             if (m.contains("clamp")) bad("an accepted move has no clamp");
@@ -553,6 +568,7 @@ Verified required(std::optional<Verified> v, std::string_view status) {
 }
 
 ApplyResponse read_apply_response(const json& j) {
+    // status indexes kApplyStatus, which is in Outcome's order.
     const auto status = enumerated<int>(j, "status", kApplyStatus);
     if ((status == 0) != j.contains("rejection")) bad("rejection is present iff status is rejected");
     const auto baseline = optional_field<SnapshotId>(j, "baseline_snapshot_id", snapshot_id);
@@ -635,6 +651,7 @@ json write(const ResolveResponse& r) {
 
 // ---- requests --------------------------------------------------------------------------------
 
+// 20 is the schema default.
 std::int32_t wait_s(const json& j) {
     return j.contains("wait_s") ? integer<std::int32_t>(j, "wait_s", 0, kMaxWaitS) : 20;
 }
@@ -684,6 +701,7 @@ json write(const ResolveRequest& r) {
 
 // ---- entry points ----------------------------------------------------------------------------
 
+// Compact. replace writes U+FFFD for invalid UTF-8 where the default would throw.
 std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
 
 // Reads `j`, then refuses any key the value does not write back.
@@ -698,6 +716,7 @@ Parsed<T> checked(const json& j, T (*read)(const json&)) {
     }
 }
 
+// Empty text reads as {}, because MCP lets a client leave arguments out.
 template <class T>
 Parsed<T> parse_text(std::string_view json_text, T (*read)(const json&)) {
     const json j = json_text.empty() ? json::object() : json::parse(json_text, nullptr, false);

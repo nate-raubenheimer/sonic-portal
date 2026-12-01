@@ -1,3 +1,5 @@
+// SeqCell (sp/rt.h) as EpochRequest and TransportCell: initial values, and no torn or older read
+// accepted under contention. Verifies P05, issue #15.
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>

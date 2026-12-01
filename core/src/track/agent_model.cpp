@@ -1,3 +1,4 @@
+// Implements AgentModel from sp/track_model.h.
 #include "sp/track_model.h"
 
 namespace sp {
@@ -43,6 +44,8 @@ bool AgentModel::link(bool up, Millis now) noexcept {
 }
 
 void AgentModel::restore_saved(const AgentLayer& committed, std::uint32_t layer_rev, bool enabled) noexcept {
+    // Restore checks only the cumulative limits, so the zero layer and default user values passed here
+    // do not change the answer.
     const bool legal = engine_.check_layer(LayerOp::Restore, committed, AgentLayer{}, UserParams{});
     state_ = AgentState{legal ? committed : AgentLayer{}, std::nullopt, enabled};
     layer_rev_ = layer_rev;

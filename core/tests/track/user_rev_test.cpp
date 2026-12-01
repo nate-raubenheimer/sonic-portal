@@ -1,4 +1,4 @@
-// user_rev counts user edits, not automation playback (architecture section 6).
+// user_rev counts user edits, not automation playback (architecture section 6). Added with P31, issue #41.
 #include <catch2/catch_test_macros.hpp>
 #include "sp/track_model.h"
 

@@ -1,4 +1,5 @@
 // Hub::on_mcp: the JSON-RPC methods, protocol versions, the bearer token and tools/call, as a client sends them.
+// Added with P25, issue #35.
 #include <catch2/catch_test_macros.hpp>
 #include <fstream>
 #include <sstream>

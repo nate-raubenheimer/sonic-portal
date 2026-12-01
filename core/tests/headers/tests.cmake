@@ -1,6 +1,7 @@
 # One headers.<name> test per core/include/sp/<name>.h. Each test compiles a generated file that includes
 # only that header, with the repo warnings as errors. The compile runs at test time, so ctest reports each
-# header on its own, and a header added later gets its test with no edit here.
+# header on its own, and a header added later gets its test with no edit here. A failure means the
+# header does not compile on its own or trips a warning. Added with P01, issue #10.
 file(GLOB headers CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/sp/*.h)
 foreach(header IN LISTS headers)
 	cmake_path(GET header STEM name)

@@ -1,3 +1,5 @@
+// GuardrailEngine::reach against the architecture section 7 formula and limits table, for every control.
+// Added with P08, issue #18.
 #include <algorithm>
 #include <cmath>
 #include <limits>

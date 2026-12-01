@@ -1,3 +1,5 @@
+// Phase correlation, stereo width and balance through sp::Analyzer: hard pan, K-weighted balance, silence,
+// block size, and the Stereo golden rows. Added with P19, issue #29.
 #include <cmath>
 #include <numbers>
 #include <catch2/catch_test_macros.hpp>
