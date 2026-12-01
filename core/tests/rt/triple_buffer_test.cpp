@@ -1,3 +1,5 @@
+// TripleBuffer (sp/rt.h): T{} before the first publish, newest value wins, and no torn or older
+// value under contention. Verifies P05, issue #15.
 #include <catch2/catch_test_macros.hpp>
 #include <array>
 #include <cstdint>

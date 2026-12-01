@@ -1,3 +1,4 @@
+// Implements status_of from sp/hub.h.
 #include <algorithm>
 #include <cmath>
 #include <variant>
@@ -22,7 +23,8 @@ std::optional<mcp::LoopBars> loop_bars(const TransportView& t) {
 }
 
 mcp::TransportStatus transport_status(const TransportView& t) {
-    // TransportView carries no loop switch. A loop range is reported only while the host plays it.
+    // looping is true only when loop_bars() gives a range. A stopped transport has LoopUnknown, so it reads
+    // as not looping whatever the host's loop switch says.
     std::optional<mcp::LoopBars> bars = loop_bars(t);
     return {t.playing, bars.has_value(), bars, t.tempo_bpm, t.ts_num, t.ts_den};
 }
@@ -33,7 +35,7 @@ mcp::TrackStatus track_status(const TrackEntry& e, const wire::TrackState& s, co
             s.info.name,
             s.info.role,
             s.info.group,
-            true,
+            true,   // connected: status_of lists registered tracks only
             s.agent.enabled,
             s.user,
             committed,

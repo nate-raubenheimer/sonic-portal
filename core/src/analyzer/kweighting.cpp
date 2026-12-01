@@ -1,3 +1,4 @@
+// Implements k_weighting from sp/analyzer.h.
 #include <cmath>
 #include <numbers>
 #include "sp/analyzer.h"

@@ -1,6 +1,7 @@
 // The measure path through the Hub: sp_measure parks, the hub arms a window on every track, collects
 // window_result and window_abort lines from fake links, builds the snapshot and answers the call. The
 // replies are written to hub_out/ for tests.cmake to check against schemas/tools/sp_measure.output.json.
+// Added with P26, issue #36.
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>

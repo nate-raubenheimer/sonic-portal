@@ -2,6 +2,7 @@
 // Four tools. Schemas in schemas/tools/*.json are the contract. These types mirror them, so each
 // field holds what the agent reads, already projected from the hub's own types.
 // Every response carries next_action, computed by next_action() in loop.h from the loop model.
+// Architecture section 6 describes the tools.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -24,14 +25,17 @@ inline constexpr const char* kToolResolve = "sp_resolve";
 inline constexpr int kMaxWaitS = 25;           // longest a call holds its POST open
 inline constexpr int kMaxReasonChars = 200;    // Unicode code points, as JSON Schema's maxLength counts
 
+// Anything that limits what a reply can be trusted for. code names it, such as masking_unverified_host.
 struct Warning { std::string code; std::string message; };
+// Applies spent this pass and the cap on them. The schema bounds iteration_cap to 1..5
+// (Limits::iteration_cap_ceiling).
 struct Budget { int iterations_used = 0; int iteration_cap = 0; };
 
 // The open trial, or the last finished one. One struct, so its fields exist together or not at all.
 enum class TrialState : std::uint8_t { Applying, Settling, WaitingForPlayback, AwaitingDecision, Committing, RollingBack, Committed, RolledBack };
 struct TrialStatus {
     TrialId id{};
-    std::string reason;
+    std::string reason;                        // the reason the agent gave in sp_apply
     TrialState state{};
     std::optional<Verdict> verdict;            // once a verify window completed
     std::optional<RollbackCause> cause;        // iff state is RollingBack or RolledBack
@@ -39,11 +43,13 @@ struct TrialStatus {
 
 // A Snapshot as the agent sees it: no stamps, and the window in samples and seconds.
 struct SnapshotWindow {
-    std::int32_t loops = 1;
+    std::int32_t loops = 1;                    // 1..4
     std::int64_t samples = 0;                  // window length in samples. seconds = samples / sample_rate.
     double sample_rate = 48000.0;              // Hz
     std::int64_t start_sample = 0;             // first sample on the host timeline
 };
+// The JSON also carries window.seconds, window.settled (always true) and measurement_point (always
+// "insert_pre_daw_fader"). The codec writes and checks them but does not store them.
 struct SnapshotView {
     SnapshotId id{};
     SnapshotWindow window{};
@@ -60,6 +66,7 @@ struct SnapshotView {
 class Range {
 public:
     Range() = default;                         // [0, 0]: the control cannot move
+    // nullopt unless lo <= 0 <= hi. A NaN bound fails too.
     static std::optional<Range> make(double lo, double hi) noexcept {
         if (!(lo <= 0.0 && hi >= 0.0)) return std::nullopt;
         return Range{lo, hi};
@@ -71,6 +78,7 @@ private:
     Range(double lo, double hi) noexcept : lo_(lo), hi_(hi) {}
     double lo_ = 0.0, hi_ = 0.0;
 };
+// Units follow each name: dB, octaves, log2 of Q. pan is on the -1 to +1 pan scale.
 struct EqRange { Range gain_db, freq_oct, q_log2; };
 struct Reach {
     Range level_db, pan, width_db;
@@ -82,23 +90,24 @@ struct TrackStatus {
     TrackId id;
     std::string name;
     Role role = Role::Track;
-    std::string group;
+    std::string group;          // free text from the track, e.g. "Drums"
     bool connected = false;
-    bool agent_enabled = true;
+    bool agent_enabled = true;  // the track's A/B switch for the agent layer
     UserParams user{};          // what the human set (absolute)
     AgentLayer agent{};         // committed offsets
-    UserParams effective{};     // what you hear
+    UserParams effective{};     // what plays: effective() of user and the active layer, trial included
     Reach reach{};              // Reach::of(GuardrailEngine::reach(user, agent)): the delta the next move may take
 };
 
 // The transport in musical units, converted from TransportView by the hub.
+// Bar numbers as a DAW ruler shows them: bar 1 starts at sample 0, and a fraction is kept.
 struct LoopBars { double start_bar = 0, end_bar = 0; };
 struct TransportStatus {
     bool playing = false;
     bool looping = false;                      // the host's loop switch
     std::optional<LoopBars> loop;              // loop_known: set iff the host reported the range
     double tempo_bpm = 120.0;
-    std::int32_t ts_num = 4, ts_den = 4;       // "4/4"
+    std::int32_t ts_num = 4, ts_den = 4;       // time_signature "num/den" on the wire, e.g. "4/4"
 };
 
 struct StatusRequest {};
@@ -110,7 +119,9 @@ struct StatusResponse {
     std::optional<std::string> user_prompt;     // relay to the human as written
     TransportStatus transport{};
     Budget budget{};
-    Limits limits{};                            // the agent reads deadband_db and the six control limits
+    // Only deadband_db and the six ControlLimits travel. A parsed response holds Limits defaults for
+    // the other fields.
+    Limits limits{};
     std::vector<TrackStatus> tracks;
     std::vector<Warning> warnings;
     std::optional<SnapshotId> baseline_snapshot; // what the next sp_apply must name as based_on
@@ -119,12 +130,12 @@ struct StatusResponse {
 
 // ---- sp_measure ------------------------------------------------------------------------------
 struct MeasureRequest {
-    std::int32_t wait_s = 20;                   // 0..25. Long-poll. Safe to call again.
-    std::optional<std::int32_t> loops;          // 1..4, default from master settings
+    std::int32_t wait_s = 20;                   // seconds, 0..25. Long-poll. Safe to call again.
+    std::optional<std::int32_t> loops;          // 1..4, default from the master UI
     bool fresh = false;                         // measure again even if a baseline exists
 };
 struct Progress {
-    double fraction = 0.0;                      // 0..1 of the window's samples
+    double fraction = 0.0;                      // samples_done / samples_needed of MeasureProgress, clamped to 0..1
     std::int32_t tracks_reported = 0;
     std::int32_t tracks_expected = 0;
     static Progress of(const MeasureProgress& p) noexcept;
@@ -134,7 +145,7 @@ struct MeasureResponse {
     NextAction next_action{};
     std::optional<std::string> user_prompt;
     std::optional<Progress> progress;
-    std::optional<SnapshotView> snapshot;       // the baseline when Ready, the verify snapshot when AwaitingDecision
+    std::optional<SnapshotView> snapshot;       // a complete window only. A partial one shows as progress.
     std::optional<TrialStatus> trial;
     std::optional<VerifyReport> verification;   // the open or last trial's report, once it exists
     std::vector<Warning> warnings;              // e.g. masking_unverified_host beside a snapshot taken with masking off
@@ -148,16 +159,16 @@ struct ApplyRequest {
     std::vector<Move> moves;                    // 1..4
     std::vector<Expectation> expect;            // 1..6. What should get better. Drives the verdict.
     std::string reason;                         // <= kMaxReasonChars. Shown in the master UI and logged.
-    std::int32_t wait_s = 20;                   // 0..25
-    bool dry_run = false;                       // clamp and report, change nothing
+    std::int32_t wait_s = 20;                   // seconds, 0..25
+    bool dry_run = false;                       // clamp and report, change nothing, cost no iteration
 };
 
 // What admit() did with one move. A clamp of None is "accepted", any other clamp is "clamped".
 struct MoveApplied { Move applied; ClampReason clamp = ClampReason::None; };
 struct MoveOutcome {
-    std::size_t index = 0;
+    std::size_t index = 0;                      // position in ApplyRequest::moves
     Move requested;
-    std::variant<MoveApplied, Rejection> result;
+    std::variant<MoveApplied, Rejection> result;   // a Rejection is "rejected", with no applied move
 };
 
 struct Verified { VerifyReport report; SnapshotView snapshot; };   // the verify window's report and snapshot
@@ -174,12 +185,13 @@ struct ApplyResponse {
     struct Committed { TrialRef trial; Verified verified; };
     struct RolledBack { TrialRef trial; std::optional<Verified> verified; };    // verified iff a verdict caused it
     struct AwaitingDecision { TrialRef trial; Verified verified; };             // neutral: call sp_resolve
-    struct Settling { TrialRef trial; };                                        // wait_s ran out. The loop carries on.
+    // Settling and WaitingForPlayback: wait_s ran out first. The loop carries on.
+    struct Settling { TrialRef trial; };
     struct WaitingForPlayback { TrialRef trial; };
     using Outcome = std::variant<Rejected, DryRun, Committed, RolledBack, AwaitingDecision, Settling, WaitingForPlayback>;
 
     Outcome outcome;
-    std::vector<MoveOutcome> moves;
+    std::vector<MoveOutcome> moves;             // one per requested move
     LoopPhase phase{};
     NextAction next_action{};
     std::optional<std::string> user_prompt;
@@ -187,6 +199,8 @@ struct ApplyResponse {
 };
 
 // ---- sp_resolve ------------------------------------------------------------------------------
+// Commit and Rollback decide a neutral trial. RevertAll returns every track to the committed layers
+// of checkpoint 0, the start of the pass.
 enum class ResolveAction : std::uint8_t { Commit, Rollback, RevertAll };
 struct ResolveRequest {
     ResolveAction action = ResolveAction::Rollback;
@@ -199,7 +213,7 @@ struct ResolveResponse {
     NextAction next_action{};
     std::optional<std::string> user_prompt;
     std::optional<CheckpointId> checkpoint;
-    std::optional<SnapshotId> baseline_snapshot;
+    std::optional<SnapshotId> baseline_snapshot;   // what the next sp_apply must name as based_on
     Budget budget{};
 };
 

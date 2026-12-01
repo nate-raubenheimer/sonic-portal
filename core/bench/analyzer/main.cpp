@@ -27,7 +27,7 @@ namespace {
 constexpr double kRate = 48000.0;
 constexpr double kSeconds = 60.0;
 constexpr int kRuns = 5;
-constexpr double kLimitPercent = 2.0;
+constexpr double kLimitPercent = 2.0;   // P20
 
 double thread_cpu_seconds() {
 #ifdef _WIN32
@@ -65,6 +65,7 @@ Signal make_signal() {
 }
 
 // Pushes the whole signal into a fresh meter and reads its result once, as the analysis thread does per window.
+// Returns percent of one core. sink keeps the optimizer from dropping the read.
 template <class Meter, class Read>
 double run(const Signal& s, Meter meter, Read read, double& sink) {
     const double t0 = thread_cpu_seconds();

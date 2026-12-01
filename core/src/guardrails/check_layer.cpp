@@ -1,3 +1,4 @@
+// Implements GuardrailEngine::check_layer from sp/guardrails.h, on top of reach().
 #include <cmath>
 #include "sp/guardrails.h"
 

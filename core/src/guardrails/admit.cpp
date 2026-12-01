@@ -1,3 +1,5 @@
+// Implements GuardrailEngine::admit from sp/guardrails.h. The refusal order and clamp rules are the ones
+// the admit() comment there lists.
 #include <algorithm>
 #include <cmath>
 #include <optional>

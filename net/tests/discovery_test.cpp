@@ -1,3 +1,7 @@
+// FileDiscoveryStore against temp directories: round trips, schema fields, stale records and torn reads.
+// Part of test-net (net.unit). The parser rejects a record whose port is outside 47900..47909, so these
+// tests bind the production range, not test_ports.h. The sp-ports resource lock in net/CMakeLists.txt
+// keeps the other tests on that range from running at the same time.
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <atomic>

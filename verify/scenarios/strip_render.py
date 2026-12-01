@@ -18,6 +18,8 @@ that many dB to the level SP Track gets but not to the expected one: `skew=0.1` 
 check, which proves the check resolves 0.1 dB.
 
 Needs numpy. automation.py and strip_mono.py import its parameter table and helpers.
+
+Host: REAPER, one launch per format. Run: verify/reaper/run.sh strip_render [fmt=vst3|au|clap] [instances=8] [skew=0.1]
 """
 import json
 import math
@@ -111,6 +113,7 @@ def scenario(fmt: str = "vst3", instances: int = 1, skew: float = 0.0) -> Scenar
         out = [constructed(run, "track", fmt, instances), prepared(run, RATE, 512),
                automated_names(run, [SPEC[pid][1] for _ in range(instances) for pid in sent])]
         try:
+            # Every track plays the same noise through the same settings, so the master sum is instances times one strip.
             x, y = frames(source), frames(run.path("render.wav")) / instances
         except (OSError, ValueError) as e:
             return out + [Check("render readable", False, str(e))]

@@ -1,3 +1,5 @@
+// Shared by the rt stress tests: the operation count and a two-thread runner. tests.cmake lowers
+// SP_RT_STRESS_OPS to 10^6 for the ThreadSanitizer build. The default, 10^7, is plan P05's count.
 #pragma once
 #include <atomic>
 #include <cstdint>

@@ -1,3 +1,6 @@
+// plan_window() (sp/loop.h) against the window rule of architecture section 7: whole loops on the
+// 1024-sample grid, a start wrapped into the loop, fallback_bars without loop information, and no
+// window when stopped or looping off. Added with P12, issue #22.
 #include <catch2/catch_test_macros.hpp>
 #include "sp/loop.h"
 

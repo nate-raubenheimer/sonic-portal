@@ -1,5 +1,6 @@
 // SP Track's host parameters and what processBlock does with them. The parameter table is the
 // review-gated contract (IDs, names, ranges, defaults, order), so any change to it fails here first.
+// Builds into test-juce-track. Run it with `ctest --test-dir build -R juce.track`.
 #include "track/TrackParams.h"
 
 #include <catch2/catch_approx.hpp>

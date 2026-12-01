@@ -18,9 +18,12 @@
 
 namespace sp::net {
 
+// The delay after the first failed attempt. It doubles per failure up to kBackoffMax, and jitter takes
+// up to a quarter off each delay.
 inline constexpr Millis kBackoffFirst{250};
 inline constexpr Millis kBackoffMax{2000};
-// Either side declares the link dead after this much silence. Before a welcome, it bounds the wait.
+// The track declares the link dead after this much silence, the same span as the hub's
+// HubConfig::link_timeout. Before a welcome, it bounds the wait.
 inline constexpr Millis kLinkSilence{5000};
 // How often a rejected track re-reads discovery to see whether it changed.
 inline constexpr Millis kRejectedRecheck{2000};
@@ -35,6 +38,7 @@ enum class LinkPhase : std::uint8_t {
 	NoToken,      // the token file cannot be read or created
 };
 
+// The link as the track window shows it. TrackClient logs a net_link line whenever it changes.
 struct LinkStatus {
 	LinkPhase phase = LinkPhase::Searching;
 	std::string detail;                       // why: the reject message, the token error, or what it waits for
@@ -44,6 +48,7 @@ struct LinkStatus {
 	bool operator==(const LinkStatus&) const = default;
 };
 
+// The phase's name in the event log, such as pick_hub.
 const char* to_string(LinkPhase p) noexcept;
 
 struct TrackClientConfig {
@@ -53,11 +58,14 @@ struct TrackClientConfig {
 	std::uint64_t seed = 0;                   // the backoff jitter
 };
 
+// Every method except wake() runs on the track's net thread. The references passed to the constructor
+// must outlive the client.
 class TrackClient final : private Handler {
 public:
-	// `log` gets one JSON line per event: link (each status change), token_error and skipped. `inbox`
-	// gets the hub's commands, and hub_link once per turn. While registered, each turn also sends what
-	// window_reports() returns, so a thread with a report ready calls wake().
+	// `log` gets one JSON line per event: net_link (each status change), token_error and net_skipped.
+	// `inbox` gets the hub's commands, and hub_link once per turn. While registered, each turn also sends
+	// what window_reports() returns, so a thread with a report ready calls wake(). The first attempt
+	// starts on the first turn.
 	TrackClient(TrackClientConfig config, const ports::Clock& clock, ports::DiscoveryStore& discovery,
 	            ports::TokenFile& token, AgentInbox& inbox, ports::AuditLog& log);
 

@@ -16,6 +16,11 @@ REAPER sends a CLAP plugin a rename at once, and VST3 and AU plugins only when a
 
 wirehub writes the user's discovery directory, which is where SP Track looks, and its every message to
 <variant>/wirehub-<n>.jsonl.
+
+Host: REAPER, one launch per variant, with wirehub started from the hooks. The schema checks run ajv
+through npx, so they need Node and the network on first use. Run:
+
+  verify/reaper/run.sh track_connect [fmt=vst3|au|clap] [token=right|wrong]
 """
 from __future__ import annotations
 
@@ -36,9 +41,9 @@ NAMES = ["Lead Vocal", "Rhythm Guitar", "Bass", "Drums Bus"]
 RENAMED = "Lead Vox (renamed)"
 WIREHUB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "wirehub.py")
 SCHEMAS = os.path.join(os.path.dirname(WIREHUB), "..", "schemas")
-RECONNECT_MS = 2500
+RECONNECT_MS = 2500   # from the restarted wirehub's listening line to the 4th welcome
 RENAME_MS = 1000
-NET_CPU_PCT = 0.1
+NET_CPU_PCT = 0.1   # per instance, over one of SP Track's 10 s net_cpu windows (cpuLogEvery in juce/track/TrackNet.cpp)
 
 
 def read_jsonl(path: str) -> list[dict]:

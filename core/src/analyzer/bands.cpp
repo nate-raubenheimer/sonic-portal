@@ -1,3 +1,5 @@
+// Implements Spectrum, Bands and fft_points from sp/analyzer.h: the Hann FFT bands of spike #5
+// (docs/spikes/05-telemetry-dsp.md, Bands), ported from stft_power and fft_band_frames in tools/dsp-oracle/dsp.py.
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -20,6 +22,7 @@ std::size_t fft_points(double fs, std::size_t points_at_48k) {
     return std::size_t{1} << std::lround(std::log2(static_cast<double>(points_at_48k) * fs / 48000.0));
 }
 
+// Defined here so only this file includes pocketfft.
 struct Spectrum::Fft {
     pocketfft::detail::pocketfft_r<double> plan;
 };
@@ -34,6 +37,7 @@ Spectrum::Spectrum(double fs, std::size_t points, const std::vector<std::pair<do
         hann_[k] = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(n_));
         energy += hann_[k] * hann_[k];
     }
+    // Parseval with the Hann window's energy, as the oracle's stft_power. The 2 averages the two channels.
     scale_ = 1.0 / (2.0 * static_cast<double>(n_) * energy);
     // Bin k is centred on k * hz Hz, computed as numpy's rfftfreq does, so edge bins land in the same group.
     const double hz = 1.0 / (static_cast<double>(n_) * (1.0 / fs));
@@ -92,6 +96,8 @@ void Spectrum::frame() {
 Bands::Bands(double fs, std::size_t window)
     : spectrum_(fs, fft_points(fs, kBandPointsAt48k), {kBandEdgesHz.begin(), kBandEdgesHz.end()}, window) {}
 
+// The power mean over frames, not the dB mean. Spike #5 (Time averaging) shows the dB mean moves 11.4 dB
+// with frame size.
 BandArray<double> Bands::powers() const {
     BandArray<double> p{};
     const std::size_t frames = spectrum_.frames();
@@ -106,6 +112,7 @@ BandArray<double> Bands::powers() const {
 
 BandArray<double> Bands::bands_db() const {
     BandArray<double> db = powers();
+    // A full-scale sine has mean square 0.5, so doubling puts it at 0 dB, the AES17 scale.
     for (double& v : db) v = std::max(db10(2.0 * v), kSilenceDb);
     return db;
 }

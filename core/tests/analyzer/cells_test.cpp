@@ -1,3 +1,5 @@
+// The masking cells (cell_edges_hz and Analyzer::cells in sp/analyzer.h): where a sine lands, empty cells, the
+// cell FFT size per rate, and the frame grid of a window. Added with P20, issue #30.
 #include <cmath>
 #include <numbers>
 #include <catch2/catch_test_macros.hpp>
@@ -69,7 +71,7 @@ TEST_CASE("a sine at the centre of a cell puts its power in that cell, and a row
 }
 
 TEST_CASE("a cell narrower than a bin holds nothing, and the band's bins all land in its other cells") {
-    // At 11.7 Hz bins, sub cell 1 (24.6 to 30.2 Hz) holds no bin centre.
+    // At 11.7 Hz bins, sub cell 1 (24.9 to 31.0 Hz) holds no bin centre.
     const sp::CellMatrix m = golden::analyze(golden::noise(48000.0, 1.0, 3)).cells();
     for (std::size_t f = 0; f < m.frames(); ++f) CHECK(m.data()[f * sp::kCells + 1] == 0.0f);
 }

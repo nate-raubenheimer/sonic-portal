@@ -4,7 +4,12 @@
 A scenario is a module in verify/scenarios/ that defines VARIANTS (a list of parameter dicts) and
 scenario(**params) -> Scenario. verify/reaper/gen.py turns a Scenario into a REAPER project and a
 driver step list. After REAPER quits, this module loads each variant's evidence into a Run and
-evaluates the scenario's checks plus the kit's own.
+evaluates the scenario's checks plus the kit's own. "Pnn" in a scenario's docstring names the phase
+of docs/plan/m1.md whose box it ticks.
+
+verify/reaper/run.sh starts `checks.py hooks` beside REAPER and `checks.py evaluate` after it.
+Scenario hooks therefore run in the hooks process, and state they share, such as a wirehub process,
+lives there and not in the evaluate process.
 
 usage:
   checks.py evaluate <run-dir>               print the pass table, write checks.jsonl, exit 1 on a failure
@@ -28,6 +33,8 @@ from typing import Callable
 
 VERIFY = os.path.dirname(os.path.abspath(__file__))
 RUNS = os.environ.get("SP_VERIFY_RUNS", os.path.join(VERIFY, "runs"))
+# The plug-ins write <pid>-<role>-<format>-<n>.jsonl here, but only while
+# ~/Library/Caches/SonicPortal/debug-log exists. run.sh creates that switch for the run.
 LOG_DIR = os.path.expanduser("~/Library/Logs/SonicPortal")
 
 
@@ -137,6 +144,7 @@ def destructed(run: Run) -> Check:
 
 def quit_cleanly(run: Run) -> Check:
     r = run.reaper
+    # A missing reaper.json reads as timed out, so a run that never wrote one fails.
     ok = r.get("exit") == 0 and not r.get("timed_out", True)
     return Check("reaper quit cleanly", ok, f"exit {r.get('exit')}, timed out {r.get('timed_out')}, wall {r.get('wall_s')} s")
 
@@ -221,7 +229,9 @@ def pink_noise(seconds: int = 20) -> str:
     path = os.path.join(RUNS, "fixtures", f"pink-48k-{seconds}s.wav")
     if not os.path.exists(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        # Write to a pid-named file and rename, so a concurrent maker never reads a half-written fixture.
         tmp = path + f".{os.getpid()}.tmp.wav"
+        # Two seeds give independent left and right channels, which strip_render needs to solve its 2x2 matrix.
         src = "anoisesrc=color=pink:sample_rate=48000:amplitude=0.25:seed={}:duration=" + str(seconds)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", src.format(1), "-f", "lavfi", "-i", src.format(2),
                         "-filter_complex", "[0][1]join=inputs=2:channel_layout=stereo", "-c:a", "pcm_f32le", tmp], check=True)
@@ -285,7 +295,7 @@ def hooks(variant_dir: str, reaper_pid: int) -> None:
         for name in [n for n in pending if os.path.exists(os.path.join(ctl, n + ".ready"))]:
             try:
                 checks = pending.pop(name)(Run.load(variant_dir, live_pid=reaper_pid))
-            except Exception as e:  # a broken hook fails its check and still releases the driver
+            except Exception as e:  # a broken hook fails its check and still releases the driver, so REAPER still quits
                 checks = [Check("hook raised", False, repr(e))]
             with open(os.path.join(variant_dir, "hook-checks.jsonl"), "a") as f:
                 for c in checks:

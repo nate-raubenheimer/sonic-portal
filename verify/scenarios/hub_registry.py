@@ -4,13 +4,22 @@
 Live (default): starts sp-hubd, then 4 fake tracks in 4 processes at once (the shape of Bitwig's
 reconnect burst), a client with a wrong token, and a fifth process reusing track 1's uid. Then it
 stops one track with SIGSTOP. Pass: 4 welcomes, 1 bad_token, 1 duplicate_track, and track_lost
-logged 5 to 6 s after the SIGSTOP.
+logged 5 to 6 s after the SIGSTOP. The window is HubConfig::link_timeout (5 s of unanswered pings)
+plus up to one HubConfig::heartbeat (1 s) before the first unanswered ping goes out.
 
 Perf (--perf): sp-hubd with 32 fake tracks, idle until the hub's first per-minute hub_cpu line.
 Fails if the hub thread used more than 0.5% of one core. The minute includes the 32 registrations.
+The 75 s wait for that line is sp-hubd's default 60 s --cpu-log-s plus slack.
 
 Evidence (the hub's log, each fake track's output, checks.jsonl) goes to
 verify/runs/hub_registry/<UTC time>/, or under $SP_VERIFY_RUNS. Exits 1 on any failed check.
+
+Host: none. The tracks are verify/faketrack.py processes. ctest runs it as hub.live and hub.perf
+(tools/sp-hubd/CMakeLists.txt). Both bind the real ports 47900..47909. By hand, from the repo root:
+
+  python3 verify/scenarios/hub_registry.py --hubd build/tools/sp-hubd/sp-hubd [--perf]
+
+mcp_status.py, mcp_measure.py and verify/mcp_latency.py import Proc, faketrack and RUNS from here.
 
 usage: hub_registry.py --hubd <path to sp-hubd> [--perf]
 """

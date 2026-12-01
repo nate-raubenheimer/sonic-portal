@@ -1,4 +1,5 @@
-# sp-core. A new module is a new directory under src/, tests/, bench/ or tools/. This file does not change.
+# sp-core, the JUCE-free library. A new module is a new directory under src/, tests/, bench/ or
+# tools/, and needs no edit here.
 
 # src/<module>/*.cpp. Until a module has sources, sp-core is headers only.
 file(GLOB sp_core_sources CONFIGURE_DEPENDS src/*/*.cpp)

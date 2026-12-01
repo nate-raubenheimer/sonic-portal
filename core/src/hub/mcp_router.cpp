@@ -1,5 +1,6 @@
 // Stateless Streamable HTTP, one JSON-RPC message per POST. Claude Code sends server/discover first and
 // then speaks 2026-07-28 with no initialize. Older clients send initialize and get their version echoed.
+// Implements Hub::on_mcp and Hub::complete from sp/hub.h (architecture section 5, P25 and P26).
 #include <algorithm>
 #include <array>
 #include <optional>

@@ -1,3 +1,4 @@
+// FileToken and user_token_path: the install token on disk, created once per user and read on every use.
 #include "sp/net/token.h"
 #include <cstdint>
 #include <cstdlib>
@@ -72,6 +73,8 @@ std::optional<std::string> read_token(const fs::path& file) {
 	}
 	std::ifstream in(file, std::ios::binary);
 	if (!in) throw fs::filesystem_error("open token file", file, std::make_error_code(std::errc::permission_denied));
+	// A token is 64 characters plus a newline. Reading at most 256 bytes keeps a huge file from being
+	// loaded, and still fails it as no token.
 	std::string text(256, '\0');
 	in.read(text.data(), static_cast<std::streamsize>(text.size()));
 	text.resize(static_cast<std::size_t>(in.gcount()));
@@ -83,7 +86,7 @@ std::optional<std::string> read_token(const fs::path& file) {
 // A new file only the user can read, holding `content` on disk before it returns.
 void write_private(const fs::path& file, const std::string& content) {
 #ifdef _WIN32
-	// The user-only ACL comes with the Windows build (P39).
+	// TODO(#51): give the file a user-only ACL. Until then it takes the directory's default ACL.
 	std::ofstream out(file, std::ios::binary | std::ios::trunc);
 	out << content;
 	out.close();

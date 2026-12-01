@@ -5,9 +5,10 @@
 //
 // Binds the first free port in 47900..47909, publishes a discovery record in --dir (default: the user's
 // discovery directory), and serves tracks until SIGINT or SIGTERM, then withdraws the record. --token
-// defaults to the user's token file. Every hub event is one JSON line on stdout: listening, sent
-// (welcome, reject, window_arm and window_cancel), track_lost, skipped, window_armed, window_aborted,
-// snapshot, mcp, and hub_cpu every --cpu-log-s seconds (default 60).
+// defaults to the user's token file. Every hub event is one JSON line on stdout, keyed by "ev": sent,
+// track_lost, skipped, window_armed, window_aborted, snapshot, mcp and the others the hub logs, plus
+// hub_cpu every --cpu-log-s seconds (default 60). sp-hubd adds listening at start and stopped at exit.
+// The scenarios in verify/ read these lines.
 //
 // No DAW feeds this hub, so its transport is a fake set by flags. --transport playing (default stopped)
 // plays a 4/4 loop of --loop-bars bars (default 4) from the project start at --tempo bpm (default 120)
@@ -38,6 +39,7 @@
 
 namespace {
 
+// A signal handler may only touch a lock-free atomic. run() polls it every turn.
 std::atomic<bool> g_stop{false};
 void on_signal(int) { g_stop = true; }
 
@@ -57,7 +59,8 @@ int usage() {
 	return 2;
 }
 
-// Stopped reports no loop, as hosts do while stopped (spike 03). Playing loops [0, bars) for ever.
+// Stopped reports no loop, as hosts do while stopped (docs/spikes/03-track-info-transport.md). Playing
+// loops [0, bars) for ever.
 class FakeTransport final : public sp::ports::TransportSource {
 public:
 	FakeTransport(const sp::ports::Clock& clock, bool playing, double bpm, int bars)

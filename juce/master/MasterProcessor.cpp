@@ -1,3 +1,4 @@
+// MasterProcessor: SP Master's host callbacks. Mono or stereo, in equal to out.
 #include "master/MasterProcessor.h"
 
 #include "common/Realtime.h"

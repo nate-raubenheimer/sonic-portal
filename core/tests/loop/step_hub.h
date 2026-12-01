@@ -1,5 +1,6 @@
 // The hub's side of step() for scripted tests: transports, a Hub that holds the model and feeds events
-// with a fake clock (EvTick carries the time), and readers for the effects and the model.
+// with a fake clock (EvTick carries the time), and readers for the effects and the model. Used by
+// step_measure_test.cpp and, through step_rig.h, by the trial and interruption tests.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -61,6 +62,7 @@ struct Hub {
 
 	const WindowSpec& window() const { return std::get<MeasuringBaseline>(model.state).spec; }
 
+	// A complete snapshot of `spec`, with the master at default Metrics.
 	std::shared_ptr<const Snapshot> snapshot_of(const WindowSpec& spec,
 	                                            const std::vector<FixtureTrack>& tracks = {FixtureTrack{"trk_0000a1"}}) {
 		return build_snapshot(builder, Metrics{}, tracks, spec);

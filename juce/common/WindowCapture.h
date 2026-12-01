@@ -1,5 +1,8 @@
 #pragma once
 
+// The audio thread's state machine that copies a measurement window into the SampleRing. SP Track owns
+// one. AnalysisThread.h is the reading half.
+
 #include "sp/rt.h"
 
 #include <cstdint>
@@ -41,14 +44,15 @@ public:
 	// Net thread. A new epoch replaces any window armed or running. Epoch 0 cancels.
 	void arm (const rt::ArmedWindow& window) noexcept { request.store (window); }
 
-	// Never during process(). The host prepared again, so the audio stream broke: a running window ends,
-	// and an armed one keeps waiting unless the sample rate changed.
+	// Never during process(): TrackProcessor calls it from prepareToPlay. The host prepared again, so the
+	// audio stream broke: a running window ends, and an armed one keeps waiting unless the sample rate
+	// changed.
 	void prepare (bool rateChanged) noexcept;
 
 	// Audio thread. Never allocates, locks or waits. `right` may equal `left`.
 	void process (const Block&, const float* left, const float* right, std::uint32_t n) noexcept;
 
-	// What the audio thread is doing, for tests.
+	// What the audio thread is doing, for tests. Not synchronised: read it only between process() calls.
 	enum class State
 	{
 		idle,

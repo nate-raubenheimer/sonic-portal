@@ -1,3 +1,4 @@
+// Listener::bind_first_free and the socket ownership of Listener.
 #include "sp/net/listener.h"
 #include <utility>
 #include "socket.h"
