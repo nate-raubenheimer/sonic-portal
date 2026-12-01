@@ -475,6 +475,18 @@ TEST_CASE("a verify waiting for playback resumes on the same loop and tempo, whe
 	CHECK(std::holds_alternative<Committing>(rig.hub.model.state));
 }
 
+TEST_CASE("a baseline measured at 90 bpm survives a stop and verifies at 90 bpm", "[edge:Applying->Settling]") {
+	Rig rig(1, playing_at_tempo(90.0));
+	TransportView stopped_at_90 = stopped();
+	stopped_at_90.tempo_bpm = 90.0;
+	rig.hub.send(EvTransport{stopped_at_90});
+	rig.hub.send(EvTransport{playing_at_tempo(90.0)});
+	REQUIRE(std::holds_alternative<Ready>(rig.hub.model.state));
+	rig.settle();
+	rig.verify(-3.0);
+	CHECK(std::holds_alternative<Committing>(rig.hub.model.state));
+}
+
 TEST_CASE("a trial whose loop or tempo changed before its acks came in rolls back instead of verifying",
           "[edge:Applying->RollingBack]") {
 	Rig rig;
