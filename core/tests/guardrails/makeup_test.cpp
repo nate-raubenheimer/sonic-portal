@@ -1,6 +1,7 @@
 // Auto gain after EQ. The reference is the loudness change of pink noise through the digital filters
 // the track plays, at 48 kHz: the RBJ biquad the strip runs and the BS.1770 K-weighting coefficient
 // table, integrated over a fine log grid. predict_makeup sees only the 7 tonal_db values.
+// Added with P09, issue #19.
 #include <cmath>
 #include <complex>
 #include <functional>

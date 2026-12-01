@@ -1,3 +1,5 @@
+// Implements step() from sp/loop.h, the closed-loop reducer of architecture section 7. P14 built the
+// measure path, P15 the trial path, P16 the interruptions and human controls.
 #include <algorithm>
 #include <type_traits>
 #include <utility>
@@ -45,12 +47,14 @@ WaitReason no_window(const TransportView& t) {
 	return t.playing && loop_off(t) ? WaitReason::LoopUnknown : WaitReason::NotPlaying;
 }
 
+// Progress for a window just armed: nothing measured yet.
 MeasureProgress progress_of(const WindowSpec& spec) {
 	MeasureProgress progress{};
 	progress.window = spec.id;
 	return progress;
 }
 
+// Arms a baseline window, or waits for playback with the requested loop count kept for later.
 LoopState start_baseline(LoopModel& m, const LoopConfig& cfg, std::optional<std::int32_t> loops,
                          std::vector<Effect>& fx) {
 	const auto spec = arm_window(m, cfg, loops, fx);
@@ -58,6 +62,7 @@ LoopState start_baseline(LoopModel& m, const LoopConfig& cfg, std::optional<std:
 	return MeasuringBaseline{*spec, progress_of(*spec)};
 }
 
+// Cancels the baseline window on the tracks and arms a fresh one with the same loop count.
 LoopState restart_baseline(LoopModel& m, const LoopConfig& cfg, const MeasuringBaseline& measuring, std::vector<Effect>& fx) {
 	fx.emplace_back(FxCancelWindow{measuring.spec.id});
 	return start_baseline(m, cfg, measuring.spec.loops, fx);
@@ -83,6 +88,7 @@ void send_layers(const Trial& t, LayerOp op, const LoopConfig& cfg, std::vector<
 		fx.emplace_back(FxSendLayer{plan.track(), op, t.id, op == LayerOp::Trial ? plan.layer() : AgentLayer{}, cfg.ramp});
 }
 
+// Opens a trial from an admitted sp_apply and parks the call until the loop comes to rest.
 LoopState open_trial(LoopModel& m, const LoopConfig& cfg, Ready r, const EvApply& e, std::vector<Effect>& fx) {
 	Trial t;
 	t.id = TrialId{m.next_trial++};
@@ -99,6 +105,7 @@ LoopState open_trial(LoopModel& m, const LoopConfig& cfg, Ready r, const EvApply
 	return Applying{std::move(t), std::move(awaiting), later(m.now, cfg.ack_timeout)};
 }
 
+// Sends layer_set commit and waits for every commit ack.
 LoopState commit(LoopModel& m, const LoopConfig& cfg, Trial trial, std::shared_ptr<const Snapshot> after,
                  VerifyReport report, std::vector<Effect>& fx) {
 	send_layers(trial, LayerOp::Commit, cfg, fx);
@@ -107,6 +114,8 @@ LoopState commit(LoopModel& m, const LoopConfig& cfg, Trial trial, std::shared_p
 	                  later(m.now, cfg.ack_timeout)};
 }
 
+// Sends layer_set rollback and waits for every rollback ack. When a verify window completed, the
+// rollback keeps its report and snapshot, so last_trial can report them.
 RollingBack roll_back(LoopModel& m, const LoopConfig& cfg, Trial trial, RollbackCause cause, std::vector<Effect>& fx,
                       std::optional<VerifyReport> report = std::nullopt, std::shared_ptr<const Snapshot> after = nullptr) {
 	send_layers(trial, LayerOp::Rollback, cfg, fx);
@@ -115,6 +124,7 @@ RollingBack roll_back(LoopModel& m, const LoopConfig& cfg, Trial trial, Rollback
 	                   std::move(after)};
 }
 
+// verify() decides, and disposition() maps the verdict to commit, ask or roll back.
 LoopState follow_verdict(LoopModel& m, const LoopConfig& cfg, Trial trial, std::shared_ptr<const Snapshot> after,
                          std::vector<Effect>& fx) {
 	VerifyReport report = verify(trial, *after, cfg.limits);
@@ -150,6 +160,8 @@ LoopState committed(LoopModel& m, const LoopConfig& cfg, Committing c, TrialEnd 
 	                          std::move(c.report), std::move(c.after)}, std::move(baseline), end == TrialEnd::Hold);
 }
 
+// A rollback keeps the trial's baseline, because the tracks are back on the layers it heard. A
+// rollback caused by a lost track keeps none, like committed().
 LoopState rolled_back(LoopModel& m, const LoopConfig& cfg, RollingBack r, TrialEnd end = TrialEnd::Acked) {
 	const bool hold = end == TrialEnd::Hold || r.cause == RollbackCause::UserHold;
 	auto baseline = end == TrialEnd::TrackLost || r.cause == RollbackCause::TrackLost ? nullptr : std::move(r.trial.baseline);
@@ -232,6 +244,9 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 	std::vector<Effect> fx;
 	const TransportView before = m.transport;
 
+	// Bookkeeping every state shares, before the state dispatch. A state handler sees the new transport
+	// in m.transport and the old one in `before`. EvMeasure parks first, so a call that finds the loop
+	// at rest is answered by this same step.
 	if (const auto* e = std::get_if<EvTransport>(&ev)) m.transport = e->view;
 	if (const auto* e = std::get_if<EvMeasure>(&ev)) m.parked.push_back({e->call, Tool::Measure, e->deadline});
 	if (const auto* e = std::get_if<EvTick>(&ev)) {
@@ -241,13 +256,17 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 	if (const auto* e = std::get_if<EvCallDropped>(&ev))
 		std::erase_if(m.parked, [&](const ParkedCall& p) { return p.call == e->call; });
 
+	// Overload resolution picks a handler that names its state over the `auto s` handlers. A pair with no
+	// handler leaves the state as it is, which keeps repeated and stray events harmless.
 	m.state = std::visit(overloaded{
 		// ---- measure path ----
 		[&](Idle, const EvMeasure& e) -> LoopState { return start_baseline(m, cfg, e.loops, fx); },
 		[&](WaitingForPlayback w, const EvMeasure& e) -> LoopState {
+			// A pending verify window must span the baseline's loops, so `loops` is kept only for a baseline.
 			if (e.loops && !w.resume_verify) w.loops = e.loops;
 			return w;
 		},
+		// Not fresh: the call is answered at once with the held baseline.
 		[&](Ready r, const EvMeasure& e) -> LoopState {
 			if (e.fresh) return start_baseline(m, cfg, e.loops, fx);
 			return r;
@@ -264,6 +283,7 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 			if (e.progress.window == measuring.spec.id) measuring.progress = e.progress;
 			return measuring;
 		},
+		// A snapshot or abort for another window is a late reply to a cancelled window. It is ignored.
 		[&](MeasuringBaseline measuring, const EvSnapshot& e) -> LoopState {
 			if (!e.snapshot || e.snapshot->window().id != measuring.spec.id) return measuring;
 			return Ready{e.snapshot};
@@ -290,7 +310,7 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 			return s;
 		},
 		[&](Applying a, const EvLayerAck& e) -> LoopState {
-			if (!take_ack(a.awaiting, a.trial, LayerOp::Trial, e)) return a;
+			if (!take_ack(a.awaiting, a.trial, LayerOp::Trial, e)) return a;   // an ack for another trial or op, or a repeat
 			if (!e.ok) return roll_back(m, cfg, std::move(a.trial), RollbackCause::AckRefused, fx);
 			if (!a.awaiting.empty()) return a;
 			return start_verify(m, cfg, std::move(a.trial), fx);
@@ -322,7 +342,7 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 				fx.emplace_back(FxRefuseCall{e.call, Rejection::TrialPending});
 				return d;
 			}
-			if (e.trial != d.trial.id) {
+			if (e.trial != d.trial.id) {   // the agent resolves a trial that is not the one waiting
 				fx.emplace_back(FxRefuseCall{e.call, Rejection::WrongLoopState});
 				return d;
 			}
@@ -442,6 +462,8 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 		[](auto s, const auto&) -> LoopState { return s; },
 	}, std::move(m.state), ev);
 
+	// After the dispatch, so a call parked by this event, or one waiting for the state just entered, is
+	// answered now.
 	if (at_rest(m.state)) complete(m, fx, [](const ParkedCall&) { return true; });
 	return {std::move(m), std::move(fx)};
 }

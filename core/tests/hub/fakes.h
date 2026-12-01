@@ -1,4 +1,5 @@
-// In-memory ports and a Hub with registered tracks, for the MCP tests.
+// In-memory ports and a Hub with registered tracks, for the MCP tests: mcp_router_test.cpp,
+// status_test.cpp and measure_test.cpp.
 #pragma once
 #include <cstdint>
 #include <map>
@@ -16,6 +17,7 @@ struct NullLink : ports::TrackLink {
     void send(ConnId, const wire::Envelope<wire::ToTrack>&) override {}
     void close(ConnId) override {}
 };
+// Time never moves, so no link times out.
 struct StillClock : ports::Clock {
     Millis now() const override { return Millis{1000}; }
 };
@@ -70,7 +72,8 @@ struct HubRig {
     hub::Hub hub{hub_config(), link, replies, transport, clock, token, discovery, audit};
     std::uint64_t next_conn = 1000;   // MCP connections, apart from the tracks' own
 
-    // Welcomes a track on connection `conn` and, when `state` is set, sends its track_state.
+    // Welcomes a track on connection `conn` and, when `state` is set, sends its track_state. Every uid
+    // byte is the low byte of conn, so conns below 256 give distinct uids and distinct TrackIds.
     void add_track(std::uint64_t conn, const std::optional<wire::TrackState>& state) {
         wire::Hello h;
         h.token = kToken;

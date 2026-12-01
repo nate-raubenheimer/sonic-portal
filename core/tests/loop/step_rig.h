@@ -1,4 +1,5 @@
-// A loop in Ready with a two-track baseline, and readers for the layers a trial sends (step_hub.h).
+// Builds on step_hub.h for the trial and interruption tests: Rig, a loop in Ready with a two-track
+// baseline, and readers for the layers and refusals a trial sends.
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -57,6 +58,7 @@ inline std::vector<Move> both_tracks() {
 	return {LevelMove{track_id(kGuitar), DbDelta{-2.0}}, LevelMove{track_id(kBass), DbDelta{1.0}}};
 }
 
+// A connected track with the agent on, no user edits and no committed layer.
 inline TrackView view(const char* id, std::uint32_t user_rev = 0) {
 	return TrackView{track_id(id), true, true, Role::Track, UserParams{}, AgentLayer{}, user_rev};
 }
@@ -76,6 +78,8 @@ struct Rig {
 		REQUIRE(std::holds_alternative<Ready>(hub.model.state));
 	}
 
+	// The EvApply the hub would build: admit() against the baseline Ready holds, or against the Rig's
+	// baseline once a trial has taken it.
 	EvApply apply(std::uint64_t call, std::vector<Move> moves = both_tracks(), std::vector<Expectation> expect = {cut()},
 	              bool dry_run = false, std::int64_t deadline_ms = 25'000) {
 		const GuardrailEngine engine{hub.cfg.limits};
@@ -104,6 +108,7 @@ struct Rig {
 		return after;
 	}
 
+	// The open trial's id, or 0 when the state holds no trial.
 	std::uint64_t trial_id() const {
 		return std::visit([](const auto& s) -> std::uint64_t {
 			if constexpr (requires { s.trial; }) return s.trial.id.v;
@@ -118,6 +123,7 @@ struct Rig {
 	}
 };
 
+// One FxSendLayer, reduced to what the tests compare.
 struct Sent { std::string track; LayerOp op; std::uint64_t trial; double level; };
 
 inline std::vector<Sent> sent(const std::vector<Effect>& fx) {

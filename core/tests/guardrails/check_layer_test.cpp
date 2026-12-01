@@ -1,5 +1,5 @@
 // The track's side of the guardrails: which layers it accepts (check_layer) and what it then plays
-// (effective).
+// (effective). Added with P08, issue #18.
 #include <cmath>
 #include <limits>
 #include <random>
@@ -110,7 +110,7 @@ TEST_CASE("after a user edit past a bound, a trial may move back but not further
     out.level = DbDelta{3.25};
     CHECK_FALSE(trial(out, k));
 
-    // The same on a log2 control: Q at its 10 maximum with a committed x1.5.
+    // The same on a log2 control: Q at its 10 maximum with a committed 0.5 in log2 (x1.41).
     k.user.eq[2].q = EqQ::clamp(10.0);
     k.committed.eq[2].q = Log2Delta{0.5};
     AgentLayer q_back = k.committed;

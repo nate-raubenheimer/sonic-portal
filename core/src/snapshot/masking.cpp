@@ -1,3 +1,5 @@
+// C2 masking from sp/snapshot_builder.h, as docs/spikes/05-telemetry-dsp.md ("Chosen formula: C2") defines
+// it. The 30 dB significance gate and the -3, -6 and -10 dB grades come from the same section.
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -8,7 +10,7 @@ namespace sp {
 namespace {
 
 constexpr double kSignificanceDb = 30.0;   // a band counts for a pair only within this of each track's loudest band
-constexpr double kTiny = 1e-30;
+constexpr double kTiny = 1e-30;   // floor for a silent sum, so log10 and the division stay finite
 
 using CellSums = std::array<double, kCells>;
 
@@ -33,6 +35,7 @@ std::optional<Severity> grade(double overlap_db) {
 std::vector<PairOverlap> c2_overlaps(std::span<const MaskingTrack> tracks) {
     std::size_t frames = std::numeric_limits<std::size_t>::max();
     for (const auto& t : tracks) frames = std::min(frames, t.cells->frames());
+    // With no track, frames stays at its max and frames * kCells would overflow.
     const std::size_t n = tracks.size(), values = n ? frames * kCells : 0;
 
     // Each track's band levels, from its own cell sums, and every track's power together.
@@ -53,7 +56,7 @@ std::vector<PairOverlap> c2_overlaps(std::span<const MaskingTrack> tracks) {
     const BandArray<double> all_band = per_band(all);
 
     std::vector<PairOverlap> out;
-    out.reserve(n * (n - (n > 0)) / 2);
+    out.reserve(n * (n - (n > 0)) / 2);   // n choose 2, written so n == 0 does not wrap
     for (std::size_t a = 0; a < n; ++a) {
         const float* pa = tracks[a].cells->data().data();
         for (std::size_t b = a + 1; b < n; ++b) {

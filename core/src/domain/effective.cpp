@@ -1,3 +1,4 @@
+// Implements effective() from sp/domain.h.
 #include <cmath>
 #include "sp/domain.h"
 

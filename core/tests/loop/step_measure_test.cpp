@@ -1,4 +1,5 @@
-// step() from Idle to Ready: scripted event sequences with a fake clock (step_hub.h).
+// step() from Idle to Ready: scripted event sequences with a fake clock (step_hub.h). Added with P14,
+// issue #24.
 // A test tagged [edge:From->To] covers that edge of the stateDiagram-v2 in docs/architecture/README.md
 // section 7. edge_coverage.py checks that every edge has such a test or is listed in pending_edges.txt.
 #include <catch2/catch_test_macros.hpp>

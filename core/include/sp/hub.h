@@ -21,7 +21,7 @@ struct HubConfig {
     wire::HubInfo info;                          // session, label, pid and version, sent in every welcome
     std::string instance;                        // this hub's discovery record, so binding can tell it apart
     std::optional<SessionId> forked_from;        // set after "Make this a separate project"
-    wire::ProtoRange proto{wire::kProtocolMajor, wire::kProtocolMajor};
+    wire::ProtoRange proto{wire::kProtocolMajor, wire::kProtocolMajor};   // the wire protocol majors this hub speaks
     Millis heartbeat{1000};                      // ping period
     Millis link_timeout{5000};                   // a link ends when a ping stays unanswered this long
     LoopConfig loop{};                           // the limits that sp_status shows and reach comes from
@@ -51,12 +51,16 @@ struct McpRequest {
     std::string_view body;
 };
 
+// Not thread-safe. One thread, the hub thread of architecture section 3, calls every member and
+// receives every port call. The ports are borrowed and must outlive the Hub.
 class Hub {
 public:
     Hub(HubConfig config, ports::TrackLink& link, ports::McpLink& mcp, const ports::TransportSource& transport,
         const ports::Clock& clock, ports::TokenFile& token, ports::DiscoveryStore& discovery, ports::AuditLog& audit);
 
-    // One line from a track connection. A hello waits for the next tick().
+    // One line from a track connection. A hello waits for the next tick(), and the connection's other
+    // lines are dropped until it is answered. A first line that fails to parse, or parses as anything
+    // but hello, is refused as malformed. A line of an unknown type is logged and skipped.
     void on_line(ConnId c, std::string_view line);
     // The connection went away without the hub closing it. A registered track is lost. An MCP
     // connection that waited on a parked call drops the call, and nothing else changes.
@@ -78,10 +82,13 @@ public:
     // waits for, or at the call's wait_s.
     void on_mcp(ConnId c, const McpRequest& r);
 
+    // The registry, in welcome order.
     const std::vector<TrackEntry>& tracks() const noexcept { return tracks_; }
+    // The loop reducer's state after the latest step().
     const LoopModel& loop() const noexcept { return loop_; }
 
 private:
+    // A hello read since the last tick(). id is its envelope id, which the welcome or reject answers.
     struct PendingHello { ConnId conn; Seq id; wire::Hello hello; };
 
     // A tools/call waiting for FxCompleteCall.
@@ -133,13 +140,13 @@ private:
     LoopModel loop_;
     SnapshotBuilder snapshots_;
     std::optional<OpenWindow> window_;
-    Millis snapshot_at_{-1};                     // when the latest snapshot completed
+    Millis snapshot_at_{-1};                     // when the latest snapshot completed. -1 before the first.
     std::vector<ParkedMcp> calls_;
     std::vector<PendingHello> hellos_;
     Millis next_ping_{};
-    std::uint64_t next_seq_ = 1;
-    std::uint64_t next_call_ = 1;
-    std::uint64_t ping_n_ = 0;
+    std::uint64_t next_seq_ = 1;                 // id of the next envelope sent to any track
+    std::uint64_t next_call_ = 1;                // CallId of the next parked sp_measure
+    std::uint64_t ping_n_ = 0;                   // n of the latest ping round
 };
 
 // sp_status as the agent reads it. Pure. Lists every registered track that has sent its state, with
@@ -152,6 +159,7 @@ mcp::StatusResponse status_of(const HubConfig& config, const std::vector<TrackEn
 mcp::MeasureResponse measure_of(const LoopModel& loop, bool masking_verified);
 
 // What the agent relays to the human when the loop waits for one: playback, a loop, or Continue. Pure.
+// nullopt when the loop waits for nothing from the human.
 std::optional<std::string> user_prompt(const LoopModel& loop);
 
 } // namespace sp::hub
