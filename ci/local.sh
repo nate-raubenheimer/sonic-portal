@@ -21,7 +21,8 @@
 # (default 3600).
 #
 # With no --jobs, the core jobs always run. The plugin jobs run only when the change touches juce/,
-# bench/, cmake/juce.cmake, core/include/sp/rt.h, core/src/strip/ or ci/. The change is the working
+# bench/, cmake/, ci/, or the sources of sp-core or sp-net (core/include, core/src, net/include,
+# net/src), because the plug-ins link both libraries. The change is the working
 # tree, untracked files included, against its merge base with --base. --base defaults to the open
 # pull request's base branch, or origin/main when there is none.
 #
@@ -35,7 +36,7 @@
 set -uo pipefail
 
 all_jobs="core-macos core-linux plugins-macos rtsan-macos perf-macos perf-linux"
-plugin_paths='^(juce/|bench/|cmake/juce\.cmake$|core/include/sp/rt\.h$|core/src/strip/|ci/)'
+plugin_paths='^(juce/|bench/|cmake/|ci/|core/(include|src)/|net/(include|src)/)'
 
 usage() { sed -n '2s/^# /usage: /p' "$0"; exit 2; }
 jobs="" base="" post=0
