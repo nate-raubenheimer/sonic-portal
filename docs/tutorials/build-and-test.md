@@ -45,6 +45,8 @@ The first configure downloads Catch2 and nlohmann/json, pinned by hash in `cmake
 -- Build files have been written to: .../sonic-portal/build
 ```
 
+If the configure stops with `Each download failed!` and an HTTP error for `json.tar.xz`, the download from GitHub failed. It happened twice in a dozen runs while this tutorial was written. Run the same configure command again.
+
 `-DSP_PLUGINS=OFF` keeps JUCE out of this build. On macOS the plug-ins are on by default, and you build them in a separate directory at the end.
 
 ## Build
