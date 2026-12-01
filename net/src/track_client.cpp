@@ -1,3 +1,5 @@
+// TrackClient: the link state machine (Idle, Linking, Linked, Parked) and the wire messages it sends and
+// handles.
 #include "sp/net/track_client.h"
 #include <algorithm>
 #include <exception>
@@ -236,6 +238,7 @@ void TrackClient::send_reports() {
 		std::visit([&](auto& r) { send(linked->conn, std::move(r)); }, report);
 }
 
+// The client never listens, so no request can arrive. Handler requires the override.
 void TrackClient::on_http(PollLoop& loop, ConnId c, HttpRequest) { loop.close(c); }
 
 void TrackClient::on_closed(PollLoop&, ConnId c, CloseReason why) {

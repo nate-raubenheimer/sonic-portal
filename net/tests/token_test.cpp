@@ -1,3 +1,5 @@
+// FileToken and user_token_path against temp directories: creation, re-reads, corrupt files, racing
+// creators in forked processes, and the file mode. Part of test-net (net.unit).
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>

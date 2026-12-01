@@ -1,4 +1,6 @@
-"""Spike #5 harness: generate signals, measure, compare with references, print a pass/fail table.
+"""Spike 05 harness: generate signals, measure, compare with references, print a pass/fail table.
+ctest runs it as golden.oracle (core/tests/golden/tests.cmake), and export_golden.py reruns it to
+attach a fixture to every PASS row.
 
 Run: .venv/bin/python run_all.py      (exit code 1 if any check fails)
      --check    compare the table with results.txt instead of writing it (exit code 1 on any difference)

@@ -1,5 +1,6 @@
 // The tests' own block of ten loopback ports. A running hub or another worktree's test run may hold any
-// of the production ports 47900..47909, so no test binds or connects to those.
+// of the production ports 47900..47909, so tests use this block. The exceptions are discovery_test.cpp
+// and hub_server_test.cpp: a discovery record must name a port in 47900..47909, so they bind that range.
 #pragma once
 #include <optional>
 #include <random>
