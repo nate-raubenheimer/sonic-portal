@@ -42,7 +42,7 @@ cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure -LE perf
 ```
 
-The last command ends with `100% tests passed, 0 tests failed out of 48`. The [tutorial](docs/tutorials/build-and-test.md) explains each step and adds the plug-in build on macOS. To call the MCP tools from Claude Code, follow [Connect an MCP client to a test hub](docs/how-to/connect-an-mcp-client.md).
+The last command ends with `100% tests passed, 0 tests failed out of N`, where N grows as tests are added. The [tutorial](docs/tutorials/build-and-test.md) explains each step and adds the plug-in build on macOS. To call the MCP tools from Claude Code, follow [Connect an MCP client to a test hub](docs/how-to/connect-an-mcp-client.md).
 
 ## Documentation
 
