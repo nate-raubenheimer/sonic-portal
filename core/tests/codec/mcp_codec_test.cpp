@@ -165,6 +165,18 @@ TEST_CASE("unknown fields are refused at any depth, as additionalProperties is f
     CHECK(refusal(kToolApply, overlap_target.dump()) == "unknown field expect[0].target");
 }
 
+TEST_CASE("an sp_measure reply with an empty warnings list reads, as the schema allows it") {
+    json waiting = read_json(SP_SCHEMAS_DIR "/examples/tools.sp_measure.output+waiting.json");
+    REQUIRE_FALSE(waiting.contains("warnings"));
+    waiting["warnings"] = json::array();
+    const Read read = output_as<MeasureResponse>(waiting.dump());
+    INFO(read.text);
+    CHECK(read.ok);
+    // Only an empty list is let through: an unknown field beside it is still refused.
+    waiting["note"] = "hi";
+    CHECK(output_as<MeasureResponse>(waiting.dump()).text == "unknown field note");
+}
+
 TEST_CASE("left-out arguments read as the schema defaults") {
     parsed_request<StatusRequest>(kToolStatus, "");
     parsed_request<StatusRequest>(kToolStatus, "{}");
