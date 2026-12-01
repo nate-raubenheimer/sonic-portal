@@ -31,6 +31,7 @@ std::optional<WindowSpec> plan_window(const TransportView& t, const LoopConfig& 
 	w.id = id;
 	w.loops = loops.value_or(cfg.default_loops);
 	w.sample_rate = t.sample_rate;
+	w.tempo_bpm = t.tempo_bpm;
 	const std::int64_t earliest = t.position.v + std::llround(static_cast<double>(cfg.settle_margin.v) * t.sample_rate / 1000.0);
 
 	std::int64_t loop_samples = 0;
