@@ -435,7 +435,7 @@ TEST_CASE("a stop or looping off mid-verify cancels the window and waits with th
 	CHECK(rig.hub.fx.empty());
 }
 
-TEST_CASE("a seek or tempo change mid-verify while playing re-arms a fresh window and keeps the call parked") {
+TEST_CASE("a seek within the loop mid-verify re-arms a fresh window and keeps the call parked") {
 	Rig rig;
 	rig.settle();
 	const WindowSpec first = rig.verify_window();

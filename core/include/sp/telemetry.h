@@ -63,6 +63,9 @@ struct WindowSpec {
     std::int64_t length_samples = 0;   // a whole number of loops
     std::int32_t loops = 1;
     double sample_rate = 48000.0;      // Hz
+    // The tempo plan_window planned at. step() compares it to tell whether a baseline still fits the
+    // transport. Hub only: window_arm does not carry it.
+    double tempo_bpm = 120.0;
     // The FFT sizes and cell hop at 44.1 and 48 kHz. plan_window keeps these defaults. A track's Analyzer
     // scales its own sizes with the rate and does not read these fields.
     std::int32_t fft_n = 16384;        // bands

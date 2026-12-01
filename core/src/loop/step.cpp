@@ -21,10 +21,11 @@ bool window_survives(const TransportView& now, const TransportView& before) {
 }
 
 // A baseline describes the loop the host plays until the tempo changes or the host plays another loop.
-// The loop now is compared with the window the baseline heard, so a loop moved while stopped counts too.
-bool baseline_holds(const Snapshot& baseline, const TransportView& now, const TransportView& before, const LoopConfig& cfg) {
-	if (now.tempo_bpm != before.tempo_bpm) return false;
+// The transport now is compared with the window the baseline heard and its tempo, so a change made while
+// stopped, or while a verify waited for playback, counts too.
+bool baseline_holds(const Snapshot& baseline, const TransportView& now, const LoopConfig& cfg) {
 	const WindowSpec& heard = baseline.window();
+	if (now.tempo_bpm != heard.tempo_bpm) return false;
 	const auto next = plan_window(now, cfg, heard.id, heard.loops);
 	if (!next) return true;   // stopped or looping off: no loop to compare with yet
 	const auto* range = std::get_if<LoopRange>(&now.loop);
@@ -66,14 +67,6 @@ LoopState start_baseline(LoopModel& m, const LoopConfig& cfg, std::optional<std:
 LoopState restart_baseline(LoopModel& m, const LoopConfig& cfg, const MeasuringBaseline& measuring, std::vector<Effect>& fx) {
 	fx.emplace_back(FxCancelWindow{measuring.spec.id});
 	return start_baseline(m, cfg, measuring.spec.loops, fx);
-}
-
-// The verify window measures as many loops as the baseline did, so both hear the same music. With no
-// window the trial waits for playback and resumes here.
-LoopState start_verify(LoopModel& m, const LoopConfig& cfg, Trial trial, std::vector<Effect>& fx) {
-	const auto spec = arm_window(m, cfg, trial.baseline->window().loops, fx);
-	if (!spec) return WaitingForPlayback{no_window(m.transport), std::move(trial), std::nullopt};
-	return Settling{std::move(trial), *spec, progress_of(*spec)};
 }
 
 std::vector<TrackId> tracks_of(const Trial& t) {
@@ -124,6 +117,17 @@ RollingBack roll_back(LoopModel& m, const LoopConfig& cfg, Trial trial, Rollback
 	                   std::move(after)};
 }
 
+// The verify window measures as many loops as the baseline did, so both hear the same music. A tempo or
+// loop the baseline did not hear rolls the trial back, because the verdict would compare other music.
+// With no window the trial waits for playback and resumes here.
+LoopState start_verify(LoopModel& m, const LoopConfig& cfg, Trial trial, std::vector<Effect>& fx) {
+	if (!baseline_holds(*trial.baseline, m.transport, cfg))
+		return roll_back(m, cfg, std::move(trial), RollbackCause::TransportJump, fx);
+	const auto spec = arm_window(m, cfg, trial.baseline->window().loops, fx);
+	if (!spec) return WaitingForPlayback{no_window(m.transport), std::move(trial), std::nullopt};
+	return Settling{std::move(trial), *spec, progress_of(*spec)};
+}
+
 // verify() decides, and disposition() maps the verdict to commit, ask or roll back.
 LoopState follow_verdict(LoopModel& m, const LoopConfig& cfg, Trial trial, std::shared_ptr<const Snapshot> after,
                          std::vector<Effect>& fx) {
@@ -161,10 +165,12 @@ LoopState committed(LoopModel& m, const LoopConfig& cfg, Committing c, TrialEnd 
 }
 
 // A rollback keeps the trial's baseline, because the tracks are back on the layers it heard. A
-// rollback caused by a lost track keeps none, like committed().
+// rollback caused by a lost track keeps none, like committed(), and neither does one caused by a tempo
+// or loop the baseline did not hear.
 LoopState rolled_back(LoopModel& m, const LoopConfig& cfg, RollingBack r, TrialEnd end = TrialEnd::Acked) {
 	const bool hold = end == TrialEnd::Hold || r.cause == RollbackCause::UserHold;
-	auto baseline = end == TrialEnd::TrackLost || r.cause == RollbackCause::TrackLost ? nullptr : std::move(r.trial.baseline);
+	const bool stale = end == TrialEnd::TrackLost || r.cause == RollbackCause::TrackLost || r.cause == RollbackCause::TransportJump;
+	auto baseline = stale ? nullptr : std::move(r.trial.baseline);
 	return end_trial(m, cfg, {r.trial.id, std::move(r.trial.reason), TrialOutcome::RolledBack, r.cause,
 	                          std::move(r.report), std::move(r.after)}, std::move(baseline), hold);
 }
@@ -394,11 +400,11 @@ Transition step(LoopModel m, const Event& ev, const LoopConfig& cfg) {
 
 		// ---- interruptions and human controls ----
 		[&](Ready r, const EvTransport& e) -> LoopState {
-			if (baseline_holds(*r.baseline, e.view, before, cfg)) return r;
+			if (baseline_holds(*r.baseline, e.view, cfg)) return r;
 			return Idle{};
 		},
 		[&](Paused p, const EvTransport& e) -> LoopState {
-			if (p.baseline && !baseline_holds(*p.baseline, e.view, before, cfg)) p.baseline = nullptr;
+			if (p.baseline && !baseline_holds(*p.baseline, e.view, cfg)) p.baseline = nullptr;
 			return p;
 		},
 
