@@ -10,6 +10,7 @@
 #include <vector>
 #include "../support/snapshots.h"
 #include "fakes.h"
+#include "sp/analyzer.h"
 #include "sp/mcp_codec.h"
 
 using namespace sp;
@@ -206,6 +207,32 @@ TEST_CASE("A missing reporter keeps the window open until the call's deadline, a
     const ConnId next = r.measure();
     r.report(2, spec.id, -18.5);
     CHECK(r.reply(next)["snapshot"]["snapshot_id"] == "snap_001");
+}
+
+TEST_CASE("Progress reaches 1 only once the analyzer has settled, which takes longer above 48 kHz") {
+    for (const double rate : {48'000.0, 96'000.0, 192'000.0}) {
+        DYNAMIC_SECTION(rate << " Hz") {
+            Rig r;
+            r.transport.view.sample_rate = rate;
+            add_mix(r);
+            r.measure();
+            const WindowSpec spec = r.armed(1);
+            const std::int64_t settle = static_cast<std::int64_t>(Analyzer::settle_samples(rate));
+            const std::int64_t lead_in = spec.start.v - r.transport.view.position.v;
+            const auto progress_at = [&](std::int64_t heard) {
+                const auto per_s = static_cast<std::int64_t>(rate);   // rounded up, so the clock has heard `heard` samples
+                r.advance_to(1000 + ((lead_in + heard) * 1000 + per_s - 1) / per_s);
+                const auto* m = std::get_if<MeasuringBaseline>(&r.hub.loop().state);
+                REQUIRE(m);
+                return m->progress;
+            };
+            const MeasureProgress early = progress_at(spec.length_samples + settle - 4096);
+            CHECK(early.samples_done < early.samples_needed);
+            const MeasureProgress done = progress_at(spec.length_samples + settle);
+            CHECK(done.samples_needed == spec.length_samples + settle);
+            CHECK(done.samples_done == done.samples_needed);
+        }
+    }
 }
 
 TEST_CASE("A window_abort after the host stops returns to WaitingForPlayback and asks the human to play the loop") {

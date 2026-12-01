@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": 2,
+  "re": 1,
+  "t": "reject",
+  "code": "track_id_taken",
+  "message": "Another track already has the id trk_3f9a2c. Remove Sonic Portal from this track and add it again to get a new id."
+}

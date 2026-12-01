@@ -92,8 +92,10 @@ struct Welcome {
 };
 // Why the hub refused a hello. ProtoUnsupported: the proto ranges do not overlap. SessionMismatch:
 // the track is bound to another session. DuplicateTrack: a live connection already has this uid.
-// Malformed: the first line is not a valid hello.
-enum class RejectCode : std::uint8_t { ProtoUnsupported, BadToken, SessionMismatch, DuplicateTrack, HubShuttingDown, Malformed };
+// Malformed: the first line is not a valid hello. TrackIdTaken: a live track with another uid has the
+// same TrackId::from_uid, so the agent could not tell the two apart.
+enum class RejectCode : std::uint8_t { ProtoUnsupported, BadToken, SessionMismatch, DuplicateTrack, HubShuttingDown, Malformed,
+                                       TrackIdTaken };
 struct Reject { RejectCode code{}; std::string message; };   // message says why, in prose
 struct LayerSet {                                 // the only message that changes what the agent layer does
     TrialId trial{};
