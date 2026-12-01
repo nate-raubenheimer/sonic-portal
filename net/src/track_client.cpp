@@ -20,6 +20,7 @@ const char* code_name(wire::RejectCode c) {
 		case wire::RejectCode::DuplicateTrack: return "duplicate_track";
 		case wire::RejectCode::HubShuttingDown: return "hub_shutting_down";
 		case wire::RejectCode::Malformed: return "malformed";
+		case wire::RejectCode::TrackIdTaken: return "track_id_taken";
 	}
 	return "unknown";
 }

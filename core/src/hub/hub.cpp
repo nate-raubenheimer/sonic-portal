@@ -319,7 +319,16 @@ void Hub::answer(const PendingHello& p) {
                "A track with this uid is already connected. The project appears to be open twice.", p.id);
         return;
     }
-    wire::Welcome welcome{*proto, config_.info, TrackId::from_uid(h.uid), bound.has_value() || binds_here(h),
+    // Every TrackId is from_uid of its uid, which the loop relies on, so a second uid with the same
+    // first 3 bytes cannot be given another id. Refusing it keeps each id naming one track.
+    const TrackId id = TrackId::from_uid(h.uid);
+    if (std::any_of(tracks_.begin(), tracks_.end(), [&](const TrackEntry& t) { return t.id == id; })) {
+        refuse(p.conn, wire::RejectCode::TrackIdTaken,
+               "Another track already has the id " + id.str() + ". Remove Sonic Portal from this track and add it again to get a new id.",
+               p.id);
+        return;
+    }
+    wire::Welcome welcome{*proto, config_.info, id, bound.has_value() || binds_here(h),
                           config_.heartbeat.v};
     tracks_.push_back({p.conn, welcome.track_id, h, std::nullopt, std::nullopt});
     send(p.conn, std::move(welcome), p.id);
