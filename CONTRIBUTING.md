@@ -69,7 +69,7 @@ GitHub Actions runs only when a maintainer starts it by hand, and it does not ru
 Before you open the pull request, run the checks yourself and paste the result into the `Verification` section:
 
 - On macOS, run `ci/local.sh` and paste the table it prints. See [Run CI on your Mac](docs/how-to/run-local-ci.md).
-- On Linux, run the build and `ctest --test-dir build --output-on-failure -LE perf`, and paste the summary line, such as `100% tests passed, 0 tests failed out of 48`.
+- On Linux, run the build and `ctest --test-dir build --output-on-failure -LE perf`, and paste the summary line, which ends `100% tests passed, 0 tests failed out of N`.
 - If you changed the audio thread, also run `ci/local.sh --jobs plugins-macos,rtsan-macos` on macOS. If you changed a plug-in's behaviour in a DAW, run the matching REAPER scenario and paste its pass table. See [Run a verification scenario in REAPER](docs/how-to/run-a-reaper-scenario.md).
 - If you changed a time or CPU budget, or code a `perf` test covers, run `ci/local.sh --perf` on an idle machine and paste the rows.
 

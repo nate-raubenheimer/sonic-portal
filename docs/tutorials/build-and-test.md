@@ -72,7 +72,7 @@ ctest --test-dir build --output-on-failure -LE perf
 `-LE perf` leaves out the 5 tests that fail when code exceeds a time or CPU budget, because a busy machine fails them. The run ends with a summary like this one from the Mac:
 
 ```
-100% tests passed, 0 tests failed out of 48
+100% tests passed, 0 tests failed out of N
 
 Label Time Summary:
 golden    =  51.88 sec*proc (6 tests)
