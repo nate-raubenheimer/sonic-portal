@@ -68,7 +68,8 @@ std::optional<Wav> read_wav(const std::string& path, std::string& error) {
     std::size_t data_size = 0;
     for (std::size_t at = 12; at + 8 <= b.size();) {
         const std::size_t size = le(&b[at + 4], 4);
-        const unsigned char* body = &b[at + 8];
+        // Pointer arithmetic, not &b[at + 8], which indexes past the end when the file ends on a chunk header.
+        const unsigned char* body = b.data() + at + 8;
         // A chunk cut short by the end of the file reads what is there.
         const std::size_t avail = std::min(size, b.size() - at - 8);
         if (std::memcmp(&b[at], "fmt ", 4) == 0 && avail >= 16) {
