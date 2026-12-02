@@ -83,10 +83,11 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSP_PLUGINS=OFF
       - name: Build
         run: cmake --build build --config Release
-      # Runs after a failed build too, so the boundary and header checks still report.
+      # Runs after a failed build too, so the boundary and header checks still report. The perf tests
+      # are left out: shared runners are too noisy for time budgets. Run them with ci/local.sh --perf.
       - name: Test
         if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
-        run: ctest --test-dir build -C Release -V ${{ matrix.ctest-args }}
+        run: ctest --test-dir build -C Release -V -LE perf ${{ matrix.ctest-args }}
 
   # Builds SP Track and SP Master as VST3, AU and CLAP, installs them into the runner's user plug-in
   # folders (SP_INSTALL_PLUGINS), and validates the VST3s with pluginval and the AUs with auval.
