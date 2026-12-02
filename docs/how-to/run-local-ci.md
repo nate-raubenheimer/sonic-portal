@@ -1,6 +1,6 @@
 # Run CI on your Mac
 
-GitHub Actions runs only by hand for this repository. [`ci/local.sh`](../../ci/local.sh) runs the same jobs on a Mac and prints one pass or fail row per job. It runs on macOS only. On Linux, run the build and test commands from [the tutorial](../tutorials/build-and-test.md) instead.
+GitHub Actions runs CI on every pull request. [`ci/local.sh`](../../ci/local.sh) runs the same jobs, except Windows, on a Mac before you push, and prints one pass or fail row per job. It runs on macOS only. On Linux, run the build and test commands from [the tutorial](../tutorials/build-and-test.md) instead.
 
 ## Install what the jobs need
 
@@ -28,7 +28,7 @@ core-macos     pass     55s  0 tests failed out of 42
 core-linux     pass    155s  0 tests failed out of 48
 plugins-macos  skip       -  no plugin paths changed since origin/main
 rtsan-macos    skip       -  no plugin paths changed since origin/main
-windows        not run: no Windows host here, and GitHub Actions is off
+windows        not run: no Windows host here; GitHub Actions runs it on the pull request
 ```
 
 The script exits 0 when every job passes and 1 when one fails. `core-linux` runs 6 more tests than `core-macos`, because the `golden` tests run on Linux only, as in CI.

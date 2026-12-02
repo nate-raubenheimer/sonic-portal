@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ci/local.sh [--jobs <job,...>] [--perf] [--base <ref>] [--post]
 #
-# Runs the CI jobs on this Mac instead of GitHub Actions and prints a pass/fail table. Exits 1 if any
+# Runs the CI jobs on this Mac, as GitHub Actions does for a pull request, and prints a pass/fail table. Exits 1 if any
 # job fails.
 #
 #   core-macos     sp-core build and ctest, natively. The golden tests run on Linux only, as in CI.
@@ -30,7 +30,7 @@
 # API, which uses no Actions minutes. A job the change check skipped gets success. --post needs a clean
 # tree and a HEAD that is already pushed, so each status describes the commit it is on.
 #
-# Windows cannot run here, and GitHub Actions is off, so no job covers Windows.
+# Windows cannot run here. GitHub Actions runs core-windows on each pull request.
 #
 # Builds and logs go to build/local/.
 set -uo pipefail
@@ -314,6 +314,6 @@ for job in $all_jobs; do
 done
 
 printf '\n%-14s %-5s %6s  %s\n%s' job state time summary "$table"
-echo "windows        not run: no Windows host here, and GitHub Actions is off"
+echo "windows        not run: no Windows host here; GitHub Actions runs it on the pull request"
 [ "$post" = 1 ] && echo "posted statuses on $sha"
 exit "$failed"

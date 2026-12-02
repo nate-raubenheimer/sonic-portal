@@ -36,9 +36,9 @@ void require_same(const sp::Analyzer& a, const sp::Analyzer& b) {
     if (x.phase_correlation) CHECK(close(*x.phase_correlation, *y.phase_correlation));
     CHECK(close(x.stereo_width_db, y.stereo_width_db));
     CHECK(close(x.balance_db, y.balance_db));
-    for (int b = 0; b < sp::kBands; ++b) {
-        CHECK(close(x.bands_db[b], y.bands_db[b]));
-        CHECK(close(x.tonal_db[b], y.tonal_db[b]));
+    for (int band = 0; band < sp::kBands; ++band) {
+        CHECK(close(x.bands_db[band], y.bands_db[band]));
+        CHECK(close(x.tonal_db[band], y.tonal_db[band]));
     }
     const sp::CellMatrix p = a.cells(), q = b.cells();
     REQUIRE(p.frames() == q.frames());

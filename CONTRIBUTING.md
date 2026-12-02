@@ -64,7 +64,7 @@ Some changes need the maintainer's review before merge, because a person or an a
 
 ## How a pull request is verified
 
-GitHub Actions runs only when a maintainer starts it by hand, and it does not run on pull requests. A maintainer verifies each pull request on a Mac with `ci/local.sh --post`, which sets one `local/<job>` commit status per job. Only someone with write access can post those statuses, so a contributor from a fork cannot.
+GitHub Actions runs the [CI workflow](.github/workflows/ci.yml) on every pull request: `core-macos`, `core-linux`, `core-windows`, `plugins-macos`, and `rtsan-macos`. If this is your first pull request here, the workflow waits until a maintainer approves the run. The `perf` tests and the REAPER scenarios do not run in Actions, because shared runners are too noisy for time budgets and have no DAW.
 
 Before you open the pull request, run the checks yourself and paste the result into the `Verification` section:
 
@@ -73,6 +73,6 @@ Before you open the pull request, run the checks yourself and paste the result i
 - If you changed the audio thread, also run `ci/local.sh --jobs plugins-macos,rtsan-macos` on macOS. If you changed a plug-in's behaviour in a DAW, run the matching REAPER scenario and paste its pass table. See [Run a verification scenario in REAPER](docs/how-to/run-a-reaper-scenario.md).
 - If you changed a time or CPU budget, or code a `perf` test covers, run `ci/local.sh --perf` on an idle machine and paste the rows.
 
-A maintainer then checks out your pull request, runs `ci/local.sh --post` at its head, and merges when every `local/<job>` status is green. If you push again, the maintainer runs it again on the new head.
+A maintainer merges when every CI check is green. For a change to timing, the audio thread, or DAW behaviour, the maintainer may also run `ci/local.sh --perf` or a REAPER scenario on the pull request's head, and `ci/local.sh --post` records those results as `local/<job>` commit statuses.
 
-No machine verifies Windows yet. The Windows build is tracked in [issue #51](https://github.com/nate-raubenheimer/sonic-portal/issues/51).
+Actions builds and tests only `sp-core` on Windows. The full Windows build is tracked in [issue #51](https://github.com/nate-raubenheimer/sonic-portal/issues/51).

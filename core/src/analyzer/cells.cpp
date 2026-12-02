@@ -1,6 +1,9 @@
 // Implements cell_edges_hz and Analyzer::cells from sp/analyzer.h: the 30 masking cells of spike #5
 // (docs/spikes/05-telemetry-dsp.md, Masking).
+#include <algorithm>
 #include <cmath>
+#include <utility>
+#include <vector>
 #include "sp/analyzer.h"
 
 namespace sp {
@@ -33,7 +36,10 @@ std::vector<std::pair<double, double>> cell_edges_hz() {
 CellMatrix Analyzer::cells() const {
     const std::vector<double>& rows = cells_.rows();
     // cells_ has one group per cell_edges_hz() entry, kCells in all, so make() cannot fail.
-    return *CellMatrix::make(cells_.frames(), std::vector<float>(rows.begin(), rows.end()));
+    // CellMatrix stores float. The cast is explicit because MSVC's C4244 is an error under /WX.
+    std::vector<float> values(rows.size());
+    std::ranges::transform(rows, values.begin(), [](double v) { return static_cast<float>(v); });
+    return *CellMatrix::make(cells_.frames(), std::move(values));
 }
 
 } // namespace sp
