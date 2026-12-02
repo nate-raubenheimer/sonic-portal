@@ -117,7 +117,7 @@ To load the plug-ins in REAPER, install them and run a scenario. See [Run a veri
 
 ## Windows
 
-Windows is not supported yet, and nothing here was run on it. The CI workflow has a `core-windows` job that builds `sp-core` and runs only the `static` tests. It runs only when a maintainer starts it by hand, and `ci/local.sh` cannot run it. It last ran on 2026-11-24 and passed, before most of today's code landed. The full Windows build, with `sp-net` and the plug-ins, is planned in [issue #51](https://github.com/nate-raubenheimer/sonic-portal/issues/51). If you try a Windows build, report what you find there.
+Windows is not supported yet, and nothing here was run on it. The CI workflow has a `core-windows` job that builds `sp-core` and runs only the `static` tests. It runs on every pull request, and `ci/local.sh` cannot run it. The full Windows build, with `sp-net` and the plug-ins, is planned in [issue #51](https://github.com/nate-raubenheimer/sonic-portal/issues/51). If you try a Windows build, report what you find there.
 
 ## Next steps
 
